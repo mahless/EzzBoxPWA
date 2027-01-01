@@ -3,11 +3,8 @@ import {
   Menu,
   X,
   LogOut,
-  UserPlus,
-  Wallet,
   FileClock,
   List,
-  PlusCircle,
   Heart,
   Archive,
   Home,
@@ -43,14 +40,11 @@ interface LayoutProps {
 
 export const Layout = ({
   children,
-  onOpenExpense,
-  onOpenAddCustomer,
   onOpenActivityLog,
   onOpenAllCustomers,
   onOpenArchive,
   onOpenDashboard,
   onOpenReports,
-  onOpenAddCash,
   onOpenDeadCases,
   scrollRef,
   isMenuOpen: isMenuOpenProp,
@@ -126,13 +120,8 @@ export const Layout = ({
         <div className="fixed inset-0 z-[550] flex" role="dialog" aria-modal="true" aria-label={t('menu')}>
           <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={toggleMenu} />
           <aside className="relative bg-white w-[85%] max-w-[300px] h-full shadow-2xl flex flex-col pt-[calc(env(safe-area-inset-top)+16px)] pb-[env(safe-area-inset-bottom)] animate-[slideLeft_0.22s_ease-out]">
-            <div className="px-5 pb-4 border-b border-[#E5E9F0] flex items-start justify-between gap-2 shrink-0">
-              <div>
-                <h2 className="text-xl font-extrabold text-slate-900">{t('menu')}</h2>
-                <p className="text-xs font-medium text-slate-500 mt-0.5">
-                  {currentUser?.role === 'leader' ? t('admin') : t('collector')} · {currentUser?.name}
-                </p>
-              </div>
+            <div className="px-5 pb-4 border-b border-[#E5E9F0] flex items-center justify-between gap-2 shrink-0">
+              <h2 className="text-xl font-extrabold text-slate-900">{t('menu')}</h2>
               <button
                 type="button"
                 onClick={toggleMenu}
@@ -173,33 +162,6 @@ export const Layout = ({
                     iconColor="text-[#1D4ED8]"
                     onClick={() => {
                       onOpenAllCustomers?.();
-                      setIsMenuOpen(false);
-                    }}
-                  />
-                  <MenuItem
-                    icon={UserPlus}
-                    label={t('addCustomer')}
-                    iconColor="text-[#047857]"
-                    onClick={() => {
-                      onOpenAddCustomer?.();
-                      setIsMenuOpen(false);
-                    }}
-                  />
-                  <MenuItem
-                    icon={Wallet}
-                    label={t('addExpense')}
-                    iconColor="text-[#DC2626]"
-                    onClick={() => {
-                      onOpenExpense?.();
-                      setIsMenuOpen(false);
-                    }}
-                  />
-                  <MenuItem
-                    icon={PlusCircle}
-                    label={t('addCash')}
-                    iconColor="text-[#047857]"
-                    onClick={() => {
-                      onOpenAddCash?.();
                       setIsMenuOpen(false);
                     }}
                   />

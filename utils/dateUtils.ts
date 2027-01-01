@@ -1,7 +1,8 @@
 /**
  * Date Utility for Africa/Cairo Timezone (DST-safe).
- * Safely parses space-separated timestamps on iOS Safari.
+ * Safely parses space-separated timestamps on iOS Safari and devices outside Egypt.
  */
+import { parseCairoTimestampMs } from './duplicateGuard';
 
 const CAIRO_DATETIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Africa/Cairo',
@@ -27,19 +28,12 @@ export const parseCairoDateInput = (dateInput: string | Date): Date => {
   const raw = String(dateInput ?? '').trim();
   if (!raw) return new Date(NaN);
 
-  // Already ISO with timezone info or T separator
-  if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
-    return new Date(raw);
+  const ms = parseCairoTimestampMs(raw);
+  if (Number.isFinite(ms)) {
+    return new Date(ms);
   }
 
-  // Space-separated "YYYY-MM-DD HH:mm:ss" -> treat as Cairo local date without throwing Invalid Date on iOS
-  const normalized = raw.replace(' ', 'T');
-  const parsed = new Date(normalized);
-  if (!isNaN(parsed.getTime())) {
-    return parsed;
-  }
-
-  return new Date(raw);
+  return new Date(raw.replace(' ', 'T'));
 };
 
 const getCairoYmdParts = (date: Date): { year: string; month: string; day: string } | null => {

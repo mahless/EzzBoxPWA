@@ -1,20 +1,26 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# الصنـدوق (PWA)
 
-# Run and deploy your AI Studio app
+تطبيق ويب تقدمي (PWA) عربي بالكامل (RTL) لإدارة السلف والتحصيل اليومي وحالات الوفاة، مبني بـ **React 19 + TypeScript + Vite 6 + Tailwind CSS v4** مع خادم **Google Apps Script** (`backend/Code.gs`) وقاعدة بيانات **Google Sheets**.
 
-This contains everything you need to run your app locally.
+## التشغيل المحلي
 
-View your app in AI Studio: https://ai.studio/apps/drive/1phgRP8-N82RAjvVZy4a0HOTQzL7V7kx0
+```bash
+npm install
+cp .env.example .env.local   # أضف رابط Google Apps Script في VITE_APP_SCRIPT_URL
+npm run dev
+```
 
-## Run Locally
+## الأوامر الأساسية
 
-**Prerequisites:**  Node.js
+- `npm run dev` — تشغيل خادم التطوير
+- `npm run typecheck` — فحص أنواع TypeScript
+- `npm test` — تشغيل جميع الاختبارات الآلية (الخادم + الماليات + تنبيه التكرار والتوقيت)
+- `npm run build` — بناء نسخة الإنتاج (`dist/`) مع Service Worker و Manifest
 
+## النشر على Vercel
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+1. ارفع المشروع إلى GitHub (ملف `.env.local` مستثنى تلقائيًا من Git).
+2. اربط المستودع مباشرة في Vercel بدون الحاجة لتحديد `Root Directory`.
+3. أضف متغير البيئة `VITE_APP_SCRIPT_URL` في إعدادات Vercel ثم أعد النشر.
+
+راجع [`PROJECT.md`](./PROJECT.md) للاطلاع على القواعد المحاسبية، إعداد الخادم، و**سجل التعديلات الكامل**.

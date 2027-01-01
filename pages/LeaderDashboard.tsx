@@ -358,13 +358,11 @@ export const LeaderDashboard = ({ isOnline = true }: LeaderDashboardProps) => {
                 title={t('cashBalance')}
                 value={formatMoney(systemState.cashBalance)}
                 type="success"
-                subtitle="الرصيد المتاح الآن"
               />
               <StatCard
                 title={t('marketDebt')}
                 value={formatMoney(systemState.marketDebt)}
                 type="warning"
-                subtitle="إجمالي مديونيات السوق"
               />
             </div>
 

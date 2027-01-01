@@ -49,6 +49,7 @@ export interface Transaction {
     originalAmount?: number;
     interestRate?: number;
     profit?: number;
+    expectedTxId?: string;
   };
 }
 

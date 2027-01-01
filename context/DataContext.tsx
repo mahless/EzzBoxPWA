@@ -22,8 +22,8 @@ interface DataContextType {
   addCustomer: (name: string, originalAmount: number, interestRate: number, collectorIds: string[], leaderId: string, requestId?: string) => Promise<void>;
   topUpDebt: (customerId: string, originalAmount: number, interestRate: number, userId: string, requestId?: string) => Promise<void>;
   fullSettlement: (customerId: string, receivedAmount: number, leaderId: string, requestId?: string) => Promise<void>;
-  undoLastTransaction: (customerId: string, userId: string, requestId?: string) => Promise<void>;
-  updateCustomerName: (customerId: string, newName: string) => Promise<void>;
+  undoLastTransaction: (customerId: string, userId: string, requestId?: string, expectedTxId?: string) => Promise<void>;
+  updateCustomerName: (customerId: string, newName: string, requestId?: string) => Promise<void>;
   updateCustomerCollectors: (customerId: string, collectorIds: string[]) => Promise<void>;
   deleteCustomer: (customerId: string, userId: string, requestId?: string) => Promise<void>;
   resetDailyStatus: () => Promise<void>;
@@ -52,6 +52,27 @@ const ensureOnline = () => {
   }
 };
 
+const NON_FINANCIAL_TX_TYPES = new Set([
+  'update_name',
+  'sys_error',
+  'delete_customer',
+  'surplus',
+  'add_cash',
+]);
+
+const findLatestUndoableTxId = (txList: Transaction[], customerId: string): string | undefined => {
+  const target = String(customerId || '').trim();
+  if (!target) return undefined;
+  for (let i = 0; i < txList.length; i++) {
+    const tx = txList[i];
+    if (NON_FINANCIAL_TX_TYPES.has(String(tx.type || ''))) continue;
+    if (String(tx.customerId || '').trim() === target && tx.id) {
+      return tx.id;
+    }
+  }
+  return undefined;
+};
+
 export const DataProvider = ({ children }: { children?: ReactNode }) => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -67,8 +88,23 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
   const currentVersionRef = useRef<number>(0);
   const customersRef = useRef<Customer[]>([]);
   const usersRef = useRef<User[]>([]);
+  const transactionsRef = useRef<Transaction[]>([]);
+  const inFlightRef = useRef<boolean>(false);
   const isFetchingRef = useRef<boolean>(false);
   const isActiveRef = useRef<boolean>(typeof document !== 'undefined' ? !document.hidden : true);
+
+  const acquireWriteLock = useCallback(() => {
+    if (inFlightRef.current) {
+      throw new Error('جاري تنفيذ عملية أخرى بالفعل، يرجى الانتظار لحظة.');
+    }
+    inFlightRef.current = true;
+    setIsSubmitting(true);
+  }, []);
+
+  const releaseWriteLock = useCallback(() => {
+    inFlightRef.current = false;
+    setIsSubmitting(false);
+  }, []);
 
   useEffect(() => {
     customersRef.current = customers;
@@ -77,6 +113,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
   useEffect(() => {
     usersRef.current = users;
   }, [users]);
+
+  useEffect(() => {
+    transactionsRef.current = transactions;
+  }, [transactions]);
 
   const syncVersionAfterWrite = useCallback((res: any) => {
     if (res && typeof res.version === 'number') {
@@ -149,7 +189,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         throw new Error(`رصيد الخزينة غير كافٍ لتسجيل المصروف (المتاح: ${systemState.cashBalance.toLocaleString('en-US')}).`);
       }
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const prevSystemState = systemState;
       const prevTransactions = transactions;
       const id = requestId || createRequestId('exp');
@@ -175,10 +215,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setTransactions(prevTransactions);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, transactions, syncVersionAfterWrite]
+    [systemState, transactions, syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const addCash = useCallback(
@@ -187,7 +227,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
       const safeAmount = parsePositiveInt(amount);
       if (!safeAmount) throw new Error('يرجى إدخال مبلغ صحيح أكبر من صفر.');
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const prevSystemState = systemState;
       const prevTransactions = transactions;
       const id = requestId || createRequestId('cash');
@@ -213,10 +253,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setTransactions(prevTransactions);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, transactions, syncVersionAfterWrite]
+    [systemState, transactions, syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const receiveHandover = useCallback(
@@ -229,7 +269,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         throw new Error(`المبلغ المطلوب توريده أكبر من عهدة المحصل (${collectorWallet.toLocaleString('en-US')}).`);
       }
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const prevSystemState = systemState;
       const prevTransactions = transactions;
       const prevUsers = usersRef.current;
@@ -263,10 +303,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setUsers(prevUsers);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, transactions, syncVersionAfterWrite]
+    [systemState, transactions, syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const collectDebt = useCallback(
@@ -283,7 +323,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
       const paidToDebt = Math.min(safeAmount, targetCustomer.totalDebt);
       const surplus = safeAmount - paidToDebt;
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const now = new Date().toISOString();
       const user = usersRef.current.find((u) => u.id === collectorId);
       const isLeader = user?.role === 'leader';
@@ -383,10 +423,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setUsers(prevUsers);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, transactions, syncVersionAfterWrite]
+    [systemState, transactions, syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const addCustomer = useCallback(
@@ -411,7 +451,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         throw new Error(`رصيد الخزينة غير كافٍ لصرف السلفة (المتاح: ${systemState.cashBalance.toLocaleString('en-US')}).`);
       }
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const prevCustomers = customersRef.current;
       const prevSystemState = systemState;
       const prevTransactions = transactions;
@@ -477,10 +517,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setTransactions(prevTransactions);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, transactions, syncVersionAfterWrite, loadData]
+    [systemState, transactions, syncVersionAfterWrite, loadData, acquireWriteLock, releaseWriteLock]
   );
 
   const topUpDebt = useCallback(
@@ -501,7 +541,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         throw new Error(`رصيد الخزينة غير كافٍ لصرف الزيادة (المتاح: ${systemState.cashBalance.toLocaleString('en-US')}).`);
       }
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const id = requestId || createRequestId('topup');
       const prevCustomers = [...customersRef.current];
       const prevSystemState = { ...systemState };
@@ -551,10 +591,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setTransactions(prevTransactions);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, transactions, syncVersionAfterWrite]
+    [systemState, transactions, syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const fullSettlement = useCallback(
@@ -572,7 +612,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         throw new Error('المبلغ المستلم لا يمكن أن يتجاوز إجمالي المديونية.');
       }
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const id = requestId || createRequestId('settle');
       const prevCustomers = [...customersRef.current];
       const prevSystemState = { ...systemState };
@@ -621,17 +661,19 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setTransactions(prevTransactions);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, transactions, syncVersionAfterWrite, currentUser?.role]
+    [systemState, transactions, syncVersionAfterWrite, currentUser?.role, acquireWriteLock, releaseWriteLock]
   );
 
   const undoLastTransaction = useCallback(
-    async (customerId: string, userId: string, requestId?: string) => {
+    async (customerId: string, userId: string, requestId?: string, expectedTxId?: string) => {
       ensureOnline();
-      setIsSubmitting(true);
+      acquireWriteLock();
       const id = requestId || createRequestId('undo');
+      const targetExpectedTxId =
+        expectedTxId || findLatestUndoableTxId(transactionsRef.current, customerId);
       try {
         await apiService.addTransaction({
           id,
@@ -640,37 +682,39 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
           date: new Date().toISOString(),
           customerId,
           userId,
+          meta: targetExpectedTxId ? { expectedTxId: targetExpectedTxId } : undefined,
         });
         await loadData(true);
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [loadData]
+    [loadData, acquireWriteLock, releaseWriteLock]
   );
 
   const updateCustomerName = useCallback(
-    async (customerId: string, newName: string) => {
+    async (customerId: string, newName: string, requestId?: string) => {
       ensureOnline();
       const safeName = newName.trim();
       if (!safeName) throw new Error('يرجى إدخال اسم صحيح.');
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const prevCustomers = customersRef.current;
+      const id = requestId || createRequestId('rename');
       try {
         setCustomers((prev) =>
           prev.map((c) => (c.id === customerId ? { ...c, name: safeName } : c))
         );
-        const res = await apiService.updateCustomerName(customerId, safeName);
+        const res = await apiService.updateCustomerName(customerId, safeName, id);
         syncVersionAfterWrite(res);
       } catch (error) {
         setCustomers(prevCustomers);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [syncVersionAfterWrite]
+    [syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const updateCustomerCollectors = useCallback(
@@ -678,7 +722,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
       ensureOnline();
       if (!collectorIds.length) throw new Error('يرجى اختيار محصل واحد على الأقل.');
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const prevCustomers = customersRef.current;
       try {
         setCustomers((prev) =>
@@ -690,10 +734,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setCustomers(prevCustomers);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [syncVersionAfterWrite]
+    [syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const deleteCustomer = useCallback(
@@ -704,7 +748,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         throw new Error('لا يمكن حذف عميل عليه مديونية متبقية.');
       }
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const id = requestId || createRequestId('del');
       const prevCustomers = [...customersRef.current];
       const prevSystemState = { ...systemState };
@@ -718,15 +762,15 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setSystemState(prevSystemState);
         throw error;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, syncVersionAfterWrite]
+    [systemState, syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const resetDailyStatus = useCallback(async () => {
     ensureOnline();
-    setIsSubmitting(true);
+    acquireWriteLock();
     const prevCustomers = customersRef.current;
     try {
       setCustomers((prev) =>
@@ -738,9 +782,9 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
       setCustomers(prevCustomers);
       throw error;
     } finally {
-      setIsSubmitting(false);
+      releaseWriteLock();
     }
-  }, [syncVersionAfterWrite]);
+  }, [syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]);
 
   const updateCustomerDebt = useCallback(
     async (customerId: string, newOriginalAmount: number, userId: string, requestId?: string) => {
@@ -748,16 +792,16 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
       const ceiledAmount = parsePositiveInt(newOriginalAmount);
       if (!ceiledAmount) throw new Error('المبلغ الجديد يجب أن يكون عددًا صحيحًا أكبر من صفر.');
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const id = requestId || createRequestId('upd_debt');
       try {
         await apiService.updateCustomerDebt(customerId, ceiledAmount, userId, id);
         await loadData(true);
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [loadData]
+    [loadData, acquireWriteLock, releaseWriteLock]
   );
 
   // Auth-aware & visibility-aware 7-second polling lifecycle (no offline replay queue)
@@ -880,7 +924,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
       const safeAmount = parsePositiveInt(amount);
       if (!safeAmount) throw new Error('يرجى إدخال مبلغ صحيح أكبر من صفر.');
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const prevSysState = { ...systemState };
       const prevTx = [...transactions];
       const id = requestId || createRequestId('di');
@@ -910,10 +954,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setTransactions(prevTx);
         throw err;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, transactions, syncVersionAfterWrite]
+    [systemState, transactions, syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const addDeadCase = useCallback(
@@ -922,7 +966,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
       const safeName = name.trim();
       if (!safeName) throw new Error('يرجى إدخال اسم الحالة.');
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const prevDeadCases = [...deadCases];
       const tempId = requestId || createRequestId('dc');
       try {
@@ -945,10 +989,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setDeadCases(prevDeadCases);
         throw err;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [deadCases, syncVersionAfterWrite]
+    [deadCases, syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const addDeadExpense = useCallback(
@@ -964,7 +1008,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         throw new Error(`رصيد الخزينة غير كافٍ لصرف المبلغ (المتاح: ${systemState.cashBalance.toLocaleString('en-US')})`);
       }
 
-      setIsSubmitting(true);
+      acquireWriteLock();
       const prevSysState = { ...systemState };
       const prevTx = [...transactions];
       const id = requestId || createRequestId('de');
@@ -996,10 +1040,10 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setTransactions(prevTx);
         throw err;
       } finally {
-        setIsSubmitting(false);
+        releaseWriteLock();
       }
     },
-    [systemState, transactions, syncVersionAfterWrite]
+    [systemState, transactions, syncVersionAfterWrite, acquireWriteLock, releaseWriteLock]
   );
 
   const contextValue = React.useMemo(

@@ -170,6 +170,9 @@ export const apiService = {
     } else if ((transaction.type as string) === 'undo') {
       action = 'undoTransaction';
       payload.customerId = transaction.customerId;
+      if (transaction.meta?.expectedTxId) {
+        payload.expectedTxId = transaction.meta.expectedTxId;
+      }
     } else if (transaction.type === 'dead_income') {
       action = 'addDeadIncome';
       payload.groupName = transaction.customerId;
@@ -221,8 +224,8 @@ export const apiService = {
     return result;
   },
 
-  updateCustomerName: async (customerId: string, newName: string) => {
-    const result = await callApi('updateCustomerName', { customerId, newName });
+  updateCustomerName: async (customerId: string, newName: string, requestId?: string) => {
+    const result = await callApi('updateCustomerName', { customerId, newName, requestId });
     if (result.status === 'error') {
       throw new Error(result.message || 'تعذر تحديث الاسم.');
     }

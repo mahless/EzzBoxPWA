@@ -781,21 +781,51 @@ function handleGetData(session) {
   const isLeader = session.role === 'leader';
 
   const userRows = ss.getSheetByName(SHEET_NAMES.USERS).getDataRange().getValues();
+  const cache = CacheService.getScriptCache();
   const txSheet = ss.getSheetByName(SHEET_NAMES.TRANSACTIONS);
   const txLastRow = txSheet ? txSheet.getLastRow() : 0;
-  const allTxData = txLastRow >= 2 ? txSheet.getRange(2, 1, txLastRow - 1, 7).getValues() : [];
-
   const nowParts = getCairoDateParts(new Date());
-  const monthlyMap = {};
-  for (let i = allTxData.length - 1; i >= 0; i--) {
-    const row = allTxData[i];
-    const type = String(row[1] || '');
-    if (type !== 'collection' && type !== 'full_settlement') continue;
-    const txParts = getCairoDateParts(row[3]);
-    if (!txParts || !nowParts) continue;
-    if (txParts.month === nowParts.month && txParts.year === nowParts.year) {
-      const uid = extractParenthesizedId(row[4]);
-      monthlyMap[uid] = ceilMoney((monthlyMap[uid] || 0) + Number(row[2] || 0));
+  const monthlyCacheKey = nowParts ? getMonthlyMapCacheKey(nowParts.year, nowParts.month) : '';
+  let monthlyMap = null;
+  if (monthlyCacheKey) {
+    const cachedMonthly = cache.get(monthlyCacheKey);
+    if (cachedMonthly) {
+      try {
+        const parsed = JSON.parse(cachedMonthly);
+        if (parsed && typeof parsed === 'object') monthlyMap = parsed;
+      } catch (e) {
+        monthlyMap = null;
+      }
+    }
+  }
+
+  // Leader with warm monthlyMap cache only needs the recent tail (huge speedup on large sheets)
+  const LEADER_TAIL_SCAN = 400;
+  let allTxData = [];
+  if (txLastRow >= 2) {
+    if (isLeader && monthlyMap) {
+      const startRow = Math.max(2, txLastRow - LEADER_TAIL_SCAN + 1);
+      allTxData = txSheet.getRange(startRow, 1, txLastRow - startRow + 1, 7).getValues();
+    } else {
+      allTxData = txSheet.getRange(2, 1, txLastRow - 1, 7).getValues();
+    }
+  }
+
+  if (!monthlyMap) {
+    monthlyMap = {};
+    for (let i = allTxData.length - 1; i >= 0; i--) {
+      const row = allTxData[i];
+      const type = String(row[1] || '');
+      if (type !== 'collection' && type !== 'full_settlement') continue;
+      const txParts = getCairoDateParts(row[3]);
+      if (!txParts || !nowParts) continue;
+      if (txParts.month === nowParts.month && txParts.year === nowParts.year) {
+        const uid = extractParenthesizedId(row[4]);
+        monthlyMap[uid] = ceilMoney((monthlyMap[uid] || 0) + Number(row[2] || 0));
+      }
+    }
+    if (monthlyCacheKey) {
+      cache.put(monthlyCacheKey, JSON.stringify(monthlyMap), SESSION_CACHE_TTL_SEC);
     }
   }
 
@@ -908,7 +938,6 @@ function handleGetData(session) {
     managerName = 'الحاج / محمد صبحي';
   }
 
-  const cache = CacheService.getScriptCache();
   if (cache.get(CACHE_LAST_UPDATE_KEY) === null) {
     cache.put(CACHE_LAST_UPDATE_KEY, String(version), SESSION_CACHE_TTL_SEC);
   }
@@ -1865,12 +1894,14 @@ function handleUndoTransaction(p, session) {
     txSheet.deleteRow(txRow);
   }
 
-  // Restore previous payment amount & date from remaining transactions
-  const updatedTxData = txSheet.getDataRange().getValues();
+  // Restore previous payment amount & date from in-memory txData (avoids second full-sheet read inside lock)
+  const deletedIdxA = txRow - 1;
+  const deletedIdxB = linkedSurplusRow > 0 ? linkedSurplusRow - 1 : -1;
   let prevTxAmt = 0;
   let prevTxDate = '';
-  for (let i = updatedTxData.length - 1; i >= 1; i--) {
-    const r = updatedTxData[i];
+  for (let i = txData.length - 1; i >= 1; i--) {
+    if (i === deletedIdxA || i === deletedIdxB) continue;
+    const r = txData[i];
     const tType = String(r[1] || '');
     if (tType !== 'collection' && tType !== 'full_settlement') continue;
     if (extractParenthesizedId(r[5]) === customerId) {
@@ -2005,6 +2036,16 @@ function syncMarketDebtInCtx(ss, settingsCtx) {
   return totalMarketDebt;
 }
 
+function getMonthlyMapCacheKey(year, month) {
+  return 'monthly_map_' + year + '-' + padNumber(month, 2);
+}
+
+function invalidateMonthlyMapCache() {
+  const nowParts = getCairoDateParts(new Date());
+  if (!nowParts) return;
+  CacheService.getScriptCache().remove(getMonthlyMapCacheKey(nowParts.year, nowParts.month));
+}
+
 function touchDatabaseInCtx(settingsCtx) {
   const ts = Date.now();
   const cache = CacheService.getScriptCache();
@@ -2013,6 +2054,7 @@ function touchDatabaseInCtx(settingsCtx) {
 
   setSettingInCtx(settingsCtx, 'LastUpdate', ts);
   cache.put(CACHE_LAST_UPDATE_KEY, String(ts), SESSION_CACHE_TTL_SEC);
+  invalidateMonthlyMapCache();
   _touchResult = { version: ts, prevVersion: prevVersion };
   return ts;
 }
@@ -2138,13 +2180,7 @@ function lookupUserFromSheet(uSheet, idStr) {
 }
 
 function findRowIndex(sheet, colZeroBased, targetVal) {
-  const target = String(targetVal || '').trim();
-  if (!target) return -1;
-  const d = sheet.getDataRange().getValues();
-  for (let i = 1; i < d.length; i++) {
-    if (String(d[i][colZeroBased] || '').trim() === target) return i + 1;
-  }
-  return -1;
+  return findRowByExactValue(sheet, colZeroBased + 1, targetVal);
 }
 
 function extractId(val) {
@@ -2264,6 +2300,14 @@ function recalibrateStats() {
     const uid = String(userData[i][0] || '').trim();
     if (!uid) continue;
     userSheet.getRange(i + 1, 6).setValue(ceilMoney(monthlyMap[uid] || 0));
+  }
+
+  if (nowParts) {
+    CacheService.getScriptCache().put(
+      getMonthlyMapCacheKey(nowParts.year, nowParts.month),
+      JSON.stringify(monthlyMap),
+      SESSION_CACHE_TTL_SEC
+    );
   }
 
   return { status: 'success', message: 'تمت المعايرة بنجاح', totalMarketDebt: totalMarketDebt };

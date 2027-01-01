@@ -24,6 +24,11 @@ import { formatCairoDate, isCairoPaidThisMonth, parseCairoDateInput } from '../u
 import { formatMoney, parsePositiveInt } from '../utils/moneyUtils';
 import { createRequestId } from '../utils/requestId';
 import {
+  findRecentDuplicateCollection,
+  formatDuplicateCollectionWarning,
+  formatElapsedArabic,
+} from '../utils/duplicateGuard';
+import {
   getTxDisplayMeta,
   getTxDotClass,
   getTxToneTextClass,
@@ -136,6 +141,18 @@ export const CollectorDashboard = ({ isOnline = true }: CollectorDashboardProps)
     setCollectModalOpen(true);
   };
 
+  const executeCollect = async (customerId: string, parsedAmount: number) => {
+    try {
+      await collectDebt(customerId, parsedAmount, currentUser!.id, collectReqIdRef.current);
+      setCollectModalOpen(false);
+      setAmountInput('');
+      setActiveCustomer(null);
+      showSuccessToast();
+    } catch (error: any) {
+      showError(error?.message || t('collectFailed'));
+    }
+  };
+
   const handleCollect = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isOnline) {
@@ -147,15 +164,18 @@ export const CollectorDashboard = ({ isOnline = true }: CollectorDashboardProps)
       showError('يرجى إدخال مبلغ تحصيل صحيح أكبر من صفر.');
       return;
     }
-    try {
-      await collectDebt(activeCustomer, parsedAmount, currentUser!.id, collectReqIdRef.current);
-      setCollectModalOpen(false);
-      setAmountInput('');
-      setActiveCustomer(null);
-      showSuccessToast();
-    } catch (error: any) {
-      showError(error?.message || t('collectFailed'));
+    const recentDup = findRecentDuplicateCollection(transactions, activeCustomer, parsedAmount);
+    if (recentDup) {
+      const custName = customers.find((c) => c.id === activeCustomer)?.name || '';
+      showConfirm(
+        formatDuplicateCollectionWarning(custName, formatMoney(parsedAmount), recentDup.secondsAgo),
+        async () => {
+          await executeCollect(activeCustomer, parsedAmount);
+        }
+      );
+      return;
     }
+    await executeCollect(activeCustomer, parsedAmount);
   };
 
   const handleUndo = (customerId?: string) => {
@@ -509,6 +529,18 @@ export const CollectorDashboard = ({ isOnline = true }: CollectorDashboardProps)
                 سيتم سداد المتبقي بالكامل ({formatMoney(currentCustData.totalDebt)}) وتسجيل{' '}
                 <span className="tabular-nums font-extrabold">{formatMoney(extra)}</span>{' '}
                 كفائض/إكرامية موضح المصدر (ضمن العهدة للتوريد).
+              </div>
+            );
+          })()}
+          {currentCustData && (() => {
+            const p = parsePositiveInt(amountInput);
+            if (!p) return null;
+            const recentDup = findRecentDuplicateCollection(transactions, currentCustData.id, p);
+            if (!recentDup) return null;
+            return (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-[#DC2626] text-xs font-bold leading-relaxed text-center">
+                تنبيه تكرار: تم تسجيل تحصيل مطابق ({formatMoney(p)}) لهذا العميل منذ{' '}
+                {formatElapsedArabic(recentDup.secondsAgo)}. تأكد أنه ليس نفس الدفعة.
               </div>
             );
           })()}

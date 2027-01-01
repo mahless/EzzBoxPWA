@@ -830,3 +830,50 @@ test('compact s2$ hashing, sha256$ auto-upgrade, sequential accounting IDs (<=12
   assert.equal(undoLegacy.status, 'success');
   assert.equal(txSheet.rows.some(r => r[0] === legacyTxId + '_surplus'), false);
 });
+
+test('monthlyMap cache invalidates on writes and undo restores previous payment from in-memory txData', () => {
+  const { call, cacheStore } = createMockEnv();
+  const leaderTok = call({ action: 'login', id: '100', password: '1234' }).sessionToken;
+  const colTok = call({ action: 'login', id: '101', password: '2222' }).sessionToken;
+
+  const cust = call({
+    action: 'addCustomer',
+    sessionToken: leaderTok,
+    requestId: 'CACHE_C1',
+    name: 'عميل كاش',
+    originalAmount: 500,
+    interestRate: 0,
+    collectorIds: ['101'],
+  });
+  assert.equal(cust.status, 'success');
+
+  const d1 = call({ action: 'getData', sessionToken: leaderTok });
+  assert.equal(d1.data.users.find(u => u.id === '101').monthlyCollected, 0);
+  const monthlyCacheKeys = [...cacheStore.keys()].filter(k => k.startsWith('monthly_map_'));
+  assert.equal(monthlyCacheKeys.length, 1);
+
+  const p1 = call({ action: 'collect', sessionToken: colTok, customerId: cust.newId, amount: 120, requestId: 'CACHE_P1' });
+  assert.equal(p1.status, 'success');
+  // Write MUST invalidate cached monthlyMap
+  assert.equal([...cacheStore.keys()].filter(k => k.startsWith('monthly_map_')).length, 0);
+
+  const p2 = call({ action: 'collect', sessionToken: colTok, customerId: cust.newId, amount: 80, requestId: 'CACHE_P2' });
+  assert.equal(p2.status, 'success');
+
+  const d2 = call({ action: 'getData', sessionToken: leaderTok });
+  assert.equal(d2.data.users.find(u => u.id === '101').monthlyCollected, 200);
+  assert.equal(d2.data.customers.find(c => c.id === cust.newId).lastPaymentAmount, 80);
+
+  // Undo second collection -> must restore previous payment (120) and invalidate monthly cache
+  const u2 = call({ action: 'undoTransaction', sessionToken: colTok, customerId: cust.newId, expectedTxId: p2.txId });
+  assert.equal(u2.status, 'success');
+  assert.equal([...cacheStore.keys()].filter(k => k.startsWith('monthly_map_')).length, 0);
+
+  const d3 = call({ action: 'getData', sessionToken: leaderTok });
+  assert.equal(d3.data.users.find(u => u.id === '101').monthlyCollected, 120);
+  const restoredCust = d3.data.customers.find(c => c.id === cust.newId);
+  assert.equal(restoredCust.lastPaymentAmount, 120);
+  assert.equal(restoredCust.totalDebt, 380);
+  assert.ok(restoredCust.lastPaymentDate);
+});
+
