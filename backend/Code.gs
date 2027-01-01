@@ -31,6 +31,9 @@ const MAX_LOGIN_ATTEMPTS = 5;
 const LOGIN_LOCKOUT_SEC = 5 * 60; // 5 دقائق
 const SESSION_PROP_PREFIX = 'sess_';
 const CACHE_LAST_UPDATE_KEY = 'LastUpdate';
+const COMP_LAST2_CACHE_PREFIX = 'comp_last2_v_';
+const COMP_LAST2_ACTIVE_KEY = 'comp_last2_active_key';
+const MAX_CACHE_VALUE_CHARS = 90000;
 const MAX_RECENT_TX = 151;
 const MAX_RECENT_DEAD_TX = 150;
 const MAX_CUSTOMER_HISTORY = 100;
@@ -45,6 +48,7 @@ const ROLE_RULES = {
   getData: ['leader', 'collector'],
   pollChanges: ['leader', 'collector'],
   getReport: ['leader', 'collector'],
+  getComprehensiveReport: ['leader', 'collector'],
   getCustomerTransactions: ['leader', 'collector'],
   collect: ['leader', 'collector'],
   updateCustomerName: ['leader', 'collector'],
@@ -208,6 +212,7 @@ function executeAuthorizedAction(action, params, session) {
     case 'getData': return handleGetData(session);
     case 'pollChanges': return handlePollUpdates(params);
     case 'getReport': return handleGetMonthReport(params, session);
+    case 'getComprehensiveReport': return handleGetComprehensiveReport(session);
     case 'getCustomerTransactions': return handleGetCustomerTransactions(params, session);
     case 'getYearExpenses': return handleGetYearExpenses();
     case 'addCustomer': return handleAddCustomer(params, session);
@@ -1066,6 +1071,192 @@ function handleGetMonthReport(p, session) {
   }
 
   return { status: 'success', data: { paid: paid, notPaid: notPaid } };
+}
+
+function handleGetComprehensiveReport(session) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const isLeader = session.role === 'leader';
+  const cache = CacheService.getScriptCache();
+
+  // Read Settings once to get authoritative data version + leader balances
+  const settingsSheet = ss.getSheetByName(SHEET_NAMES.SETTINGS);
+  const settingsRows = settingsSheet ? settingsSheet.getDataRange().getValues() : [];
+  let cashBalance = 0;
+  let deadBalance = 0;
+  let dataVersion = 0;
+  for (let i = 1; i < settingsRows.length; i++) {
+    const k = String(settingsRows[i][0] || '').trim();
+    const v = settingsRows[i][1];
+    if (k === 'CashBalance') cashBalance = ceilMoney(v || 0);
+    else if (k === 'DeadBalance') deadBalance = ceilMoney(v || 0);
+    else if (k === 'LastUpdate') dataVersion = Number(v || 0);
+  }
+  const cachedVersion = cache.get(CACHE_LAST_UPDATE_KEY);
+  if (cachedVersion !== null && !isNaN(Number(cachedVersion)) && Number(cachedVersion) > dataVersion) {
+    dataVersion = Number(cachedVersion);
+  }
+
+  const custRows = ss.getSheetByName(SHEET_NAMES.CUSTOMERS).getDataRange().getValues();
+  const allowedCustomers = [];
+  const allowedMap = {};
+
+  for (let i = 1; i < custRows.length; i++) {
+    const r = custRows[i];
+    const cid = String(r[0] || '').trim();
+    if (!cid) continue;
+    const collectorIds = normalizeCollectorIds(r[4]);
+    if (!isLeader && collectorIds.indexOf(session.userId) === -1) continue;
+    const cust = {
+      id: cid,
+      name: String(r[1] || ''),
+      totalDebt: ceilMoney(r[2] || 0),
+      originalAmount: ceilMoney(r[3] || 0),
+      collectorIds: collectorIds,
+      status: String(r[5] || 'pending'),
+      lastPaymentAmount: ceilMoney(r[6] || 0),
+      lastPaymentDate: normalizeDateString(r[7]),
+      prevPaymentAmount: 0,
+      prevPaymentDate: ''
+    };
+    allowedCustomers.push(cust);
+    allowedMap[cid] = cust;
+  }
+
+  // Version-keyed cache of compact last-2 payment tuples across ALL customers:
+  // { [cid]: [[lastAmt, lastDate], [prevAmt, prevDate]] }
+  // Any write bumps LastUpdate via touchDatabaseInCtx() so accuracy is always 100%.
+  const last2CacheKey = COMP_LAST2_CACHE_PREFIX + String(dataVersion);
+  let last2Map = null;
+  if (dataVersion > 0) {
+    const cachedLast2 = cache.get(last2CacheKey);
+    if (cachedLast2) {
+      try {
+        const parsed = JSON.parse(cachedLast2);
+        if (parsed && typeof parsed === 'object') last2Map = parsed;
+      } catch (e) {
+        last2Map = null;
+      }
+    }
+  }
+
+  if (!last2Map) {
+    const topByCustomer = {};
+    const txSheet = ss.getSheetByName(SHEET_NAMES.TRANSACTIONS);
+    if (txSheet && txSheet.getLastRow() >= 2) {
+      const txData = txSheet.getRange(2, 1, txSheet.getLastRow() - 1, 6).getValues();
+      for (let i = txData.length - 1; i >= 0; i--) {
+        const row = txData[i];
+        const type = String(row[1] || '').trim();
+        if (type !== 'collection' && type !== 'full_settlement') continue;
+        const cid = extractParenthesizedId(row[5]);
+        if (!cid) continue;
+
+        const dateStr = normalizeDateString(row[3]);
+        const ts = parseDateMillis(dateStr);
+        const entry = {
+          amount: ceilMoney(row[2] || 0),
+          date: dateStr,
+          ts: isFinite(ts) ? ts : 0,
+          rowIdx: i
+        };
+
+        let list = topByCustomer[cid];
+        if (!list) {
+          topByCustomer[cid] = [entry];
+        } else if (list.length < 2) {
+          list.push(entry);
+          list.sort(function(a, b) {
+            return (b.ts - a.ts) || (b.rowIdx - a.rowIdx);
+          });
+        } else {
+          const second = list[1];
+          if (entry.ts > second.ts || (entry.ts === second.ts && entry.rowIdx > second.rowIdx)) {
+            list[1] = entry;
+            list.sort(function(a, b) {
+              return (b.ts - a.ts) || (b.rowIdx - a.rowIdx);
+            });
+          }
+        }
+      }
+    }
+
+    last2Map = {};
+    const cids = Object.keys(topByCustomer);
+    for (let i = 0; i < cids.length; i++) {
+      const id = cids[i];
+      const arr = topByCustomer[id];
+      const compact = [];
+      for (let j = 0; j < arr.length; j++) {
+        compact.push([arr[j].amount, arr[j].date]);
+      }
+      last2Map[id] = compact;
+    }
+
+    if (dataVersion > 0) {
+      try {
+        const serialized = JSON.stringify(last2Map);
+        if (serialized.length < MAX_CACHE_VALUE_CHARS) {
+          cache.put(last2CacheKey, serialized, SESSION_CACHE_TTL_SEC);
+          cache.put(COMP_LAST2_ACTIVE_KEY, last2CacheKey, SESSION_CACHE_TTL_SEC);
+        }
+      } catch (e) {
+        // Safely skip cache on serialization / quota error
+      }
+    }
+  }
+
+  let totalRemaining = 0;
+  for (let i = 0; i < allowedCustomers.length; i++) {
+    const cust = allowedCustomers[i];
+    const payments = last2Map[cust.id];
+    if (payments && payments.length > 0) {
+      cust.lastPaymentAmount = ceilMoney(payments[0][0] || 0);
+      cust.lastPaymentDate = String(payments[0][1] || '');
+      if (payments.length > 1) {
+        cust.prevPaymentAmount = ceilMoney(payments[1][0] || 0);
+        cust.prevPaymentDate = String(payments[1][1] || '');
+      }
+    }
+    totalRemaining = ceilMoney(totalRemaining + (cust.totalDebt > 0 ? cust.totalDebt : 0));
+  }
+
+  allowedCustomers.sort(function(a, b) {
+    const aMs = a.lastPaymentDate ? parseDateMillis(a.lastPaymentDate) : 0;
+    const bMs = b.lastPaymentDate ? parseDateMillis(b.lastPaymentDate) : 0;
+    return (isFinite(bMs) ? bMs : 0) - (isFinite(aMs) ? aMs : 0);
+  });
+
+  let fundSummary = null;
+  if (isLeader) {
+    const userRows = ss.getSheetByName(SHEET_NAMES.USERS).getDataRange().getValues();
+    let collectorsWalletTotal = 0;
+    for (let i = 1; i < userRows.length; i++) {
+      const uid = String(userRows[i][0] || '').trim();
+      if (!uid) continue;
+      if (normalizeRole(userRows[i][2]) === 'collector') {
+        collectorsWalletTotal = ceilMoney(collectorsWalletTotal + ceilMoney(userRows[i][4] || 0));
+      }
+    }
+
+    fundSummary = {
+      cashBalance: cashBalance,
+      deadBalance: deadBalance,
+      collectorsWalletTotal: collectorsWalletTotal,
+      totalRemaining: totalRemaining,
+      totalFundValue: ceilMoney(cashBalance + totalRemaining)
+    };
+  }
+
+  return {
+    status: 'success',
+    data: {
+      version: dataVersion,
+      customers: allowedCustomers,
+      totalRemaining: totalRemaining,
+      fundSummary: fundSummary,
+      generatedAt: normalizeDateString(new Date())
+    }
+  };
 }
 
 function handleGetCustomerTransactions(p, session) {
@@ -2055,6 +2246,13 @@ function touchDatabaseInCtx(settingsCtx) {
   setSettingInCtx(settingsCtx, 'LastUpdate', ts);
   cache.put(CACHE_LAST_UPDATE_KEY, String(ts), SESSION_CACHE_TTL_SEC);
   invalidateMonthlyMapCache();
+  try {
+    const prevCompKey = cache.get(COMP_LAST2_ACTIVE_KEY);
+    if (prevCompKey) {
+      cache.remove(prevCompKey);
+      cache.remove(COMP_LAST2_ACTIVE_KEY);
+    }
+  } catch (e) {}
   _touchResult = { version: ts, prevVersion: prevVersion };
   return ts;
 }

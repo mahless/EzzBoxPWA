@@ -257,7 +257,7 @@ export const Modal = ({
               type="button"
               onClick={onClose}
               aria-label="إغلاق"
-              className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
+              className="w-12 h-12 -me-1 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>

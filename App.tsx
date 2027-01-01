@@ -18,7 +18,7 @@ const AppContent = () => {
   const { isSubmitting } = useData();
   const { t } = useLanguage();
   const { isOnline, justRestored } = useOnlineStatus();
-  const { showUpdateBanner, isBusy, applyUpdate, dismissUpdate } = useAppUpdate(isSubmitting);
+  const { showUpdateBanner, isBusy, isUpdating, applyUpdate, dismissUpdate } = useAppUpdate(isSubmitting);
   const [backToast, setBackToast] = useState(false);
 
   useEffect(() => {
@@ -70,6 +70,7 @@ const AppContent = () => {
       <UpdateBanner
         show={showUpdateBanner}
         isBusy={isBusy}
+        isUpdating={isUpdating}
         onUpdate={applyUpdate}
         onDismiss={dismissUpdate}
       />

@@ -340,7 +340,7 @@ export const CollectorDashboard = ({ isOnline = true }: CollectorDashboardProps)
                 <button
                   type="button"
                   onClick={() => setView('dashboard')}
-                  className={`flex-1 sm:flex-none px-4 min-h-[40px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  className={`flex-1 sm:flex-none px-4 min-h-[48px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                     view === 'dashboard'
                       ? 'bg-[#1D4ED8] text-white'
                       : 'text-slate-600 hover:bg-slate-50'
@@ -351,7 +351,7 @@ export const CollectorDashboard = ({ isOnline = true }: CollectorDashboardProps)
                 <button
                   type="button"
                   onClick={() => setView('archive')}
-                  className={`flex-1 sm:flex-none px-4 min-h-[40px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  className={`flex-1 sm:flex-none px-4 min-h-[48px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                     view === 'archive'
                       ? 'bg-[#1D4ED8] text-white'
                       : 'text-slate-600 hover:bg-slate-50'
@@ -412,7 +412,7 @@ export const CollectorDashboard = ({ isOnline = true }: CollectorDashboardProps)
                                 e.stopPropagation();
                                 handleDeleteAction(customer.id, customer.name);
                               }}
-                              className="w-11 h-11 rounded-xl bg-red-50 flex items-center justify-center text-[#DC2626] border border-red-200 shrink-0 disabled:opacity-50 cursor-pointer"
+                              className="w-12 h-12 rounded-xl bg-red-50 flex items-center justify-center text-[#DC2626] border border-red-200 shrink-0 disabled:opacity-50 cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -426,7 +426,7 @@ export const CollectorDashboard = ({ isOnline = true }: CollectorDashboardProps)
                               setActiveCustomer(customer.id);
                               setOptionsModalOpen(true);
                             }}
-                            className="w-11 h-11 rounded-xl bg-[#F4F6F9] hover:bg-slate-200/70 flex items-center justify-center text-slate-600 border border-[#E5E9F0] shrink-0 cursor-pointer"
+                            className="w-12 h-12 rounded-xl bg-[#F4F6F9] hover:bg-slate-200/70 flex items-center justify-center text-slate-600 border border-[#E5E9F0] shrink-0 cursor-pointer"
                           >
                             <MoreVertical className="w-4 h-4" />
                           </button>

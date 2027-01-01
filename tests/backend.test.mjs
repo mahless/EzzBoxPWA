@@ -877,3 +877,147 @@ test('monthlyMap cache invalidates on writes and undo restores previous payment 
   assert.ok(restoredCust.lastPaymentDate);
 });
 
+test('getComprehensiveReport returns accurate last 2 payments, ignores topup/surplus, enforces collector RBAC, and computes fundSummary', () => {
+  const { call, sheets } = createMockEnv();
+  const leaderTok = call({ action: 'login', id: '100', password: '1234' }).sessionToken;
+  const colTok = call({ action: 'login', id: '101', password: '2222' }).sessionToken;
+
+  // Shared customer assigned to collector 101; leader & collector both collect
+  const c1 = call({
+    action: 'addCustomer',
+    sessionToken: leaderTok,
+    requestId: 'COMP_C1',
+    name: 'عميل تقرير شامل',
+    originalAmount: 1000,
+    interestRate: 0,
+    collectorIds: ['101'],
+  });
+  assert.equal(c1.status, 'success');
+
+  // Leader-only customer
+  const c2 = call({
+    action: 'addCustomer',
+    sessionToken: leaderTok,
+    requestId: 'COMP_C2',
+    name: 'عميل المدير فقط',
+    originalAmount: 500,
+    interestRate: 0,
+    collectorIds: ['100'],
+  });
+  assert.equal(c2.status, 'success');
+
+  // Payments + noise (topup) on c1
+  assert.equal(call({ action: 'collect', sessionToken: leaderTok, customerId: c1.newId, amount: 150, requestId: 'COMP_P1' }).status, 'success');
+  assert.equal(call({ action: 'topUpDebt', sessionToken: leaderTok, customerId: c1.newId, originalAmount: 200, interestRate: 0, requestId: 'COMP_TOP' }).status, 'success');
+  assert.equal(call({ action: 'collect', sessionToken: colTok, customerId: c1.newId, amount: 300, requestId: 'COMP_P2' }).status, 'success');
+  // Single payment on c2
+  assert.equal(call({ action: 'collect', sessionToken: leaderTok, customerId: c2.newId, amount: 100, requestId: 'COMP_P3' }).status, 'success');
+
+  // Dead balance income (coupled with CashBalance)
+  assert.equal(call({ action: 'addDeadIncome', sessionToken: leaderTok, amount: 400, description: 'تبرع اختبار', requestId: 'COMP_DI' }).status, 'success');
+
+  // Make timestamps strictly ordered so penultimate selection is deterministic
+  const txRows = sheets.get('Transactions').rows;
+  let step = 0;
+  for (let i = 1; i < txRows.length; i++) {
+    txRows[i][3] = `2026-12-0${Math.min(9, ++step)} 10:00:00`;
+  }
+
+  // Leader report
+  const lRep = call({ action: 'getComprehensiveReport', sessionToken: leaderTok });
+  assert.equal(lRep.status, 'success');
+  assert.ok(lRep.data.generatedAt);
+  const rc1 = lRep.data.customers.find(c => c.id === c1.newId);
+  const rc2 = lRep.data.customers.find(c => c.id === c2.newId);
+  assert.equal(rc1.lastPaymentAmount, 300);
+  assert.equal(rc1.prevPaymentAmount, 150);
+  assert.ok(rc1.lastPaymentDate);
+  assert.ok(rc1.prevPaymentDate);
+  assert.equal(rc2.lastPaymentAmount, 100);
+  assert.equal(rc2.prevPaymentAmount, 0);
+  assert.equal(rc2.prevPaymentDate, '');
+
+  // Remaining: c1 = 1000 - 150 + 200 - 300 = 750; c2 = 500 - 100 = 400 => 1150
+  assert.equal(lRep.data.totalRemaining, 1150);
+  // Cash: 10000 - 1000 - 500 + 150 - 200 + 100 + 400 = 8950 (col 101 holds 300 in wallet)
+  assert.equal(lRep.data.fundSummary.cashBalance, 8950);
+  assert.equal(lRep.data.fundSummary.deadBalance, 400);
+  assert.equal(lRep.data.fundSummary.collectorsWalletTotal, 300);
+  assert.equal(lRep.data.fundSummary.totalRemaining, 1150);
+  assert.equal(lRep.data.fundSummary.totalFundValue, 8950 + 1150);
+
+  // Collector report: sees ONLY c1, accurate penultimate payment (even though leader collected it!), NO fundSummary leak
+  const cRep = call({ action: 'getComprehensiveReport', sessionToken: colTok });
+  assert.equal(cRep.status, 'success');
+  assert.equal(cRep.data.customers.length, 1);
+  assert.equal(cRep.data.customers[0].id, c1.newId);
+  assert.equal(cRep.data.customers[0].lastPaymentAmount, 300);
+  assert.equal(cRep.data.customers[0].prevPaymentAmount, 150);
+  assert.equal(cRep.data.totalRemaining, 750);
+  assert.equal(cRep.data.fundSummary, null);
+});
+
+test('getComprehensiveReport caches compact last-2-payment map by version, shares safely across RBAC, and invalidates on writes', () => {
+  const { call, cacheStore } = createMockEnv();
+  const leaderTok = call({ action: 'login', id: '100', password: '1234' }).sessionToken;
+  const colTok = call({ action: 'login', id: '101', password: '2222' }).sessionToken;
+
+  const c1 = call({
+    action: 'addCustomer',
+    sessionToken: leaderTok,
+    requestId: 'CC_C1',
+    name: 'عميل كاش تقرير',
+    originalAmount: 600,
+    interestRate: 0,
+    collectorIds: ['101'],
+  });
+  const c2 = call({
+    action: 'addCustomer',
+    sessionToken: leaderTok,
+    requestId: 'CC_C2',
+    name: 'عميل المدير كاش',
+    originalAmount: 400,
+    interestRate: 0,
+    collectorIds: ['100'],
+  });
+  assert.equal(c1.status, 'success');
+  assert.equal(c2.status, 'success');
+
+  assert.equal(call({ action: 'collect', sessionToken: leaderTok, customerId: c1.newId, amount: 100, requestId: 'CC_P1' }).status, 'success');
+  assert.equal(call({ action: 'collect', sessionToken: colTok, customerId: c1.newId, amount: 200, requestId: 'CC_P2' }).status, 'success');
+
+  // First call populates comp_last2_v_<version> and active pointer key
+  const r1 = call({ action: 'getComprehensiveReport', sessionToken: leaderTok });
+  assert.equal(r1.status, 'success');
+  assert.ok(typeof r1.data.version === 'number' && r1.data.version > 0);
+  const compKeys1 = [...cacheStore.keys()].filter(k => k.startsWith('comp_last2_v_'));
+  assert.equal(compKeys1.length, 1);
+  assert.equal(compKeys1[0], 'comp_last2_v_' + r1.data.version);
+  assert.equal(cacheStore.get('comp_last2_active_key'), compKeys1[0]);
+
+  // Collector reads same cached map with strict RBAC filtering
+  const rCol = call({ action: 'getComprehensiveReport', sessionToken: colTok });
+  assert.equal(rCol.status, 'success');
+  assert.equal(rCol.data.version, r1.data.version);
+  assert.equal(rCol.data.customers.length, 1);
+  assert.equal(rCol.data.customers[0].id, c1.newId);
+  assert.equal(rCol.data.customers[0].lastPaymentAmount, 200);
+  assert.equal(rCol.data.customers[0].prevPaymentAmount, 100);
+  assert.equal(rCol.data.fundSummary, null);
+  assert.equal([...cacheStore.keys()].filter(k => k.startsWith('comp_last2_v_')).length, 1);
+
+  // Any write invalidates cached comprehensive map and pointer key
+  const p3 = call({ action: 'collect', sessionToken: colTok, customerId: c1.newId, amount: 50, requestId: 'CC_P3' });
+  assert.equal(p3.status, 'success');
+  assert.equal([...cacheStore.keys()].filter(k => k.startsWith('comp_last2_v_')).length, 0);
+  assert.equal(cacheStore.has('comp_last2_active_key'), false);
+
+  // Subsequent read reflects new version & updated last-2 payments
+  const r2 = call({ action: 'getComprehensiveReport', sessionToken: leaderTok });
+  assert.equal(r2.status, 'success');
+  assert.ok(r2.data.version > r1.data.version);
+  const rc1 = r2.data.customers.find(c => c.id === c1.newId);
+  assert.equal(rc1.lastPaymentAmount, 50);
+  assert.equal(rc1.prevPaymentAmount, 200);
+});
+

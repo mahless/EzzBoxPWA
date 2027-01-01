@@ -96,13 +96,13 @@ export const Login = ({ isOnline = true }: LoginProps) => {
                 onChange={(e) => setPassword(e.target.value.slice(0, 32))}
                 inputMode="numeric"
                 autoComplete="current-password"
-                className="w-full min-h-[48px] py-2.5 px-12 rounded-xl bg-white border border-[#E5E9F0] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 outline-none transition-all text-slate-900 text-sm font-bold text-center tracking-widest placeholder:text-slate-400"
+                className="w-full min-h-[48px] py-2.5 px-14 rounded-xl bg-white border border-[#E5E9F0] focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 outline-none transition-all text-slate-900 text-sm font-bold text-center tracking-widest placeholder:text-slate-400"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
-                className="absolute left-1.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="absolute left-0.5 top-1/2 -translate-y-1/2 w-12 h-12 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>

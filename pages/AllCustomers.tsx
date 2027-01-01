@@ -430,7 +430,7 @@ export const AllCustomers = ({ onBack, isOnline = true }: AllCustomersProps) => 
               <button
                 type="button"
                 onClick={() => setShowArchive(false)}
-                className={`px-3.5 min-h-[38px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                className={`px-3.5 min-h-[48px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                   !showArchive ? 'bg-[#1D4ED8] text-white' : 'text-slate-600'
                 }`}
               >
@@ -439,7 +439,7 @@ export const AllCustomers = ({ onBack, isOnline = true }: AllCustomersProps) => 
               <button
                 type="button"
                 onClick={() => setShowArchive(true)}
-                className={`px-3.5 min-h-[38px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                className={`px-3.5 min-h-[48px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                   showArchive ? 'bg-[#1D4ED8] text-white' : 'text-slate-600'
                 }`}
               >
@@ -514,7 +514,7 @@ export const AllCustomers = ({ onBack, isOnline = true }: AllCustomersProps) => 
                               e.stopPropagation();
                               handleDeleteAction(customer.id, customer.name);
                             }}
-                            className="w-11 h-11 rounded-xl bg-red-50 flex items-center justify-center text-[#DC2626] border border-red-200 shrink-0 disabled:opacity-50 cursor-pointer"
+                            className="w-12 h-12 rounded-xl bg-red-50 flex items-center justify-center text-[#DC2626] border border-red-200 shrink-0 disabled:opacity-50 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -529,7 +529,7 @@ export const AllCustomers = ({ onBack, isOnline = true }: AllCustomersProps) => 
                               setActiveCustomer(customer.id);
                               setOptionsModalOpen(true);
                             }}
-                            className="w-11 h-11 rounded-xl bg-[#F4F6F9] hover:bg-slate-200/70 flex items-center justify-center text-slate-600 border border-[#E5E9F0] shrink-0 cursor-pointer"
+                            className="w-12 h-12 rounded-xl bg-[#F4F6F9] hover:bg-slate-200/70 flex items-center justify-center text-slate-600 border border-[#E5E9F0] shrink-0 cursor-pointer"
                           >
                             <MoreVertical className="w-4 h-4" />
                           </button>

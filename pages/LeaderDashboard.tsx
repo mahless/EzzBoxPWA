@@ -345,7 +345,7 @@ export const LeaderDashboard = ({ isOnline = true }: LeaderDashboardProps) => {
                 <button
                   type="button"
                   onClick={() => refreshData()}
-                  className="px-3 min-h-[36px] rounded-xl bg-white border border-red-200 text-xs font-bold shrink-0"
+                  className="px-3.5 min-h-[48px] rounded-xl bg-white border border-red-200 text-xs font-bold shrink-0 cursor-pointer"
                 >
                   إعادة المحاولة
                 </button>
@@ -407,7 +407,7 @@ export const LeaderDashboard = ({ isOnline = true }: LeaderDashboardProps) => {
                 <button
                   type="button"
                   onClick={() => setView('all_customers')}
-                  className="text-xs font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+                  className="min-h-[48px] inline-flex items-center px-1 text-xs font-bold text-[#1D4ED8] hover:underline cursor-pointer"
                 >
                   عرض كل العملاء ({customers.length})
                 </button>

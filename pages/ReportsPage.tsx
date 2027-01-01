@@ -8,6 +8,7 @@ import { useBackButton } from '../hooks/useBackButton';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { getCairoCurrentMonth, getCairoCurrentYear } from '../utils/dateUtils';
+import { prefetchComprehensiveReport } from '../utils/comprehensiveReportCache';
 import { ComprehensiveReport } from './ComprehensiveReport';
 
 interface ReportsPageProps {
@@ -32,7 +33,7 @@ const ARABIC_MONTHS = [
 export const ReportsPage = ({ onBack }: ReportsPageProps) => {
   const { t } = useLanguage();
   const { currentUser } = useAuth();
-  const { users } = useData();
+  const { users, dataVersion } = useData();
   const { showError } = useGlobalModal();
 
   const isLeader = currentUser?.role === 'leader';
@@ -62,7 +63,15 @@ export const ReportsPage = ({ onBack }: ReportsPageProps) => {
     }
   }, [isLeader, collectors, selectedCollector, currentUser?.id]);
 
+  // Preload comprehensive report silently so it opens instantaneously when tapped
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const userKey = `${currentUser.id}:${currentUser.role}`;
+    prefetchComprehensiveReport(userKey, dataVersion);
+  }, [currentUser?.id, currentUser?.role, dataVersion]);
+
   useBackButton(() => {
+    if (document.querySelector('[role="alertdialog"]')) return false;
     if (showComprehensive) {
       setShowComprehensive(false);
       return true;

@@ -19,6 +19,13 @@ export interface ExcelTotalRow {
   sumValue: number;
 }
 
+export interface ExcelSummaryRow {
+  label: string;
+  value: string | number;
+  tone?: 'default' | 'primary' | 'success' | 'danger' | 'warning' | 'muted';
+  isHeader?: boolean;
+}
+
 interface ZipEntry {
   nameBytes: Uint8Array;
   data: Uint8Array;
@@ -157,7 +164,8 @@ export const buildXlsxBytes = (
   sheetName: string,
   columns: ExcelColumn[],
   rows: ExcelCellValue[][],
-  totalRow?: ExcelTotalRow
+  totalRow?: ExcelTotalRow,
+  summaryRows?: ExcelSummaryRow[]
 ): Uint8Array => {
   const safeSheetName = escapeXml(sheetName.slice(0, 31) || 'Sheet1');
 
@@ -196,8 +204,9 @@ export const buildXlsxBytes = (
   });
 
   // Optional totals row
+  let nextExcelRow = rows.length + 2;
   if (totalRow) {
-    const totalExcelRow = rows.length + 2;
+    const totalExcelRow = nextExcelRow;
     const lastDataRow = Math.max(2, rows.length + 1);
     const totalCells = columns
       .map((_, colIdx) => {
@@ -216,6 +225,53 @@ export const buildXlsxBytes = (
       })
       .join('');
     sheetRows.push(`<row r="${totalExcelRow}" ht="22" customHeight="1">${totalCells}</row>`);
+    nextExcelRow += 1;
+  }
+
+  // Optional fund summary block separated by one blank row so SUM range stays clean
+  const mergeRefs: string[] = [];
+  if (summaryRows && summaryRows.length > 0 && columns.length >= 2) {
+    // Blank spacer row
+    nextExcelRow += 1;
+    const lastColIdx = columns.length - 1;
+    const mergeEndCol = colLetter(lastColIdx - 1);
+    const valCol = colLetter(lastColIdx);
+
+    for (const sRow of summaryRows) {
+      const rNum = nextExcelRow;
+      if (sRow.isHeader) {
+        const fullEndCol = colLetter(lastColIdx);
+        let cells = buildInlineStrCell(`A${rNum}`, sRow.label, 6);
+        for (let c = 1; c <= lastColIdx; c++) {
+          cells += `<c r="${colLetter(c)}${rNum}" s="6"/>`;
+        }
+        sheetRows.push(`<row r="${rNum}" ht="24" customHeight="1">${cells}</row>`);
+        mergeRefs.push(`A${rNum}:${fullEndCol}${rNum}`);
+      } else {
+        const labelStyle = sRow.tone === 'muted' ? 12 : 7;
+        let valueStyle = 8;
+        if (sRow.tone === 'success') valueStyle = 9;
+        else if (sRow.tone === 'primary') valueStyle = 10;
+        else if (sRow.tone === 'danger') valueStyle = 11;
+        else if (sRow.tone === 'warning') valueStyle = 13;
+        else if (sRow.tone === 'muted') valueStyle = 12;
+
+        let cells = buildInlineStrCell(`A${rNum}`, sRow.label, labelStyle);
+        for (let c = 1; c < lastColIdx; c++) {
+          cells += `<c r="${colLetter(c)}${rNum}" s="${labelStyle}"/>`;
+        }
+        if (typeof sRow.value === 'number') {
+          cells += buildNumberCell(`${valCol}${rNum}`, sRow.value, valueStyle);
+        } else {
+          cells += buildInlineStrCell(`${valCol}${rNum}`, String(sRow.value), valueStyle === 8 ? 12 : valueStyle);
+        }
+        sheetRows.push(`<row r="${rNum}" ht="22" customHeight="1">${cells}</row>`);
+        if (lastColIdx > 1) {
+          mergeRefs.push(`A${rNum}:${mergeEndCol}${rNum}`);
+        }
+      }
+      nextExcelRow += 1;
+    }
   }
 
   const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -245,23 +301,31 @@ export const buildXlsxBytes = (
   </sheets>
 </workbook>`;
 
-  // Styles: 0=default text, 1=header, 2=number, 3=debt(red bold), 4=total label, 5=total number
+  // Styles:
+  // 0=default text, 1=header, 2=number, 3=debt(red bold), 4=total label, 5=total number
+  // 6=summary header, 7=summary label, 8=summary num default, 9=summary num success,
+  // 10=summary num primary, 11=summary num danger, 12=summary muted text, 13=summary num warning
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
   <numFmts count="1">
     <numFmt numFmtId="164" formatCode="#,##0"/>
   </numFmts>
-  <fonts count="4">
+  <fonts count="8">
     <font><sz val="11"/><name val="Arial"/></font>
     <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>
     <font><b/><sz val="11"/><color rgb="FFDC2626"/><name val="Arial"/></font>
     <font><b/><sz val="11"/><color rgb="FF111827"/><name val="Arial"/></font>
+    <font><b/><sz val="11"/><color rgb="FF047857"/><name val="Arial"/></font>
+    <font><b/><sz val="11"/><color rgb="FF1D4ED8"/><name val="Arial"/></font>
+    <font><sz val="10"/><color rgb="FF475569"/><name val="Arial"/></font>
+    <font><b/><sz val="11"/><color rgb="FFB45309"/><name val="Arial"/></font>
   </fonts>
-  <fills count="4">
+  <fills count="5">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FF1E3A8A"/></patternFill></fill>
     <fill><patternFill patternType="solid"><fgColor rgb="FFF3F4F6"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/></patternFill></fill>
   </fills>
   <borders count="3">
     <border><left/><right/><top/><bottom/><diagonal/></border>
@@ -281,7 +345,7 @@ export const buildXlsxBytes = (
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="6">
+  <cellXfs count="14">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1">
       <alignment horizontal="right" vertical="center"/>
     </xf>
@@ -300,11 +364,40 @@ export const buildXlsxBytes = (
     <xf numFmtId="164" fontId="3" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
       <alignment horizontal="center" vertical="center"/>
     </xf>
+    <xf numFmtId="0" fontId="5" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="right" vertical="center"/>
+    </xf>
+    <xf numFmtId="164" fontId="3" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="164" fontId="4" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="164" fontId="5" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="164" fontId="2" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="6" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="164" fontId="7" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
   </cellXfs>
   <cellStyles count="1">
     <cellStyle name="Normal" xfId="0" builtinId="0"/>
   </cellStyles>
 </styleSheet>`;
+
+  const mergeCellsXml =
+    mergeRefs.length > 0
+      ? `<mergeCells count="${mergeRefs.length}">${mergeRefs.map((ref) => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`
+      : '';
 
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -315,6 +408,7 @@ export const buildXlsxBytes = (
   </sheetViews>
   <cols>${colsXml}</cols>
   <sheetData>${sheetRows.join('')}</sheetData>
+  ${mergeCellsXml}
 </worksheet>`;
 
   return createZip([

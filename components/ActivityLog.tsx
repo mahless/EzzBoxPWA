@@ -34,6 +34,7 @@ export const ActivityLog = ({ onBack, transactions, users, customers }: Activity
   const { t } = useLanguage();
 
   useBackButton(() => {
+    if (document.querySelector('[role="alertdialog"]')) return false;
     onBack();
     return true;
   }, [onBack]);

@@ -26,6 +26,50 @@
 
 ## سجل التعديلات (Changelog)
 
+### 2027-01-01 — تسريع التقرير الشامل ومنع عرض بيانات ناقصة أثناء التحميل
+- **كاش الخادم المرتبط بالإصدار (`backend/Code.gs`):**
+  - تخزين خريطة مضغوطة لآخر دفعتين فقط لكل عميل داخل `CacheService` تحت المفتاح `comp_last2_v_<version>` (بحد أقصى 90KB) مع إعادة `version` في استجابة `getComprehensiveReport`.
+  - إبطال الكاش تلقائيًا فور أي عملية كتابة عبر `touchDatabaseInCtx()` مع بقاء فلترة الصلاحيات (RBAC) وعزل `fundSummary` للمدير فقط.
+- **كاش العميل والجلب المسبق (`utils/comprehensiveReportCache.ts`, `context/DataContext.tsx`, `context/AuthContext.tsx`, `pages/ReportsPage.tsx`, `services/apiService.ts`):**
+  - تمرير `dataVersion` من `DataContext` إلى كاش ذاكرة العميل المرتبط بالإصدار + توحيد الطلبات المتزامنة (shared in-flight Promise) لتجنّب تكرار الطلب.
+  - بدء جلب صامت في الخلفية عند فتح صفحة التقارير (`ReportsPage`) ليفتح التقرير الشامل فورًا (`0ms`) عند الضغط عليه، مع مسح الكاش عند تسجيل الخروج ورفع مهلة القراءة إلى `40s`.
+- **تجربة الانتظار الكامل (`pages/ComprehensiveReport.tsx`):**
+  - إخفاء عداد العملاء والإجمالي وتعطيل زري `Excel` و`تحديث` أثناء التحميل مع شاشة انتظار واضحة (`جاري تحميل التقرير الشامل كاملًا...`) بدل إظهار أرقام جزئية.
+  - إلغاء السقوط الصامت للبيانات المحلية عند الخطأ؛ تظهر شاشة خطأ واضحة بزر **«إعادة المحاولة»** كخيار رئيسي وزر ثانوي يدوي **«عرض نسخة سريعة من البيانات المحلية»** (مع تنبيه كهرماني يوضح عدم توفر القسط قبل الأخير).
+- **ملاحظة نشر:** يلزم إعادة نشر `backend/Code.gs` مرة واحدة على Google Apps Script لتفعيل الكاش الجديد ونقطة `getComprehensiveReport`.
+
+### 2027-01-01 — تطوير التقرير الشامل (القسط قبل الأخير + ملخص حالة الصندوق)
+- **الخادم (`backend/Code.gs`) والواجهة (`services/apiService.ts`):**
+  - إضافة طلب قراءة خفيف `getComprehensiveReport` (مسموح للمدير والمحصل مع فصل صلاحيات صارم) يُستدعى فقط عند فتح التقرير الشامل دون أي تأثير على سرعة فتح التطبيق العادي.
+  - مسح سجل `Transactions` مرة واحدة لاستخراج **آخر دفعتين حقيقيتين بدقة 100%** لكل عميل (`collection` و`full_settlement` فقط، مع استبعاد `topup` وصفوف الفائض `surplus` والعمليات الأخرى)، حتى للعملاء القدامى والمشتركين.
+  - إرجاع ملخص حالة الصندوق (`fundSummary`) **للمدير فقط** (ويُرجع `null` للمحصل منعًا لتسريب بيانات الخزينة أو عُهد الآخرين): `cashBalance`، `totalRemaining`، `totalFundValue = cashBalance + totalRemaining`، `collectorsWalletTotal`، `deadBalance` (موضّح أنه مضمّن في الكاش)، و`generatedAt`.
+- **مولّد Excel (`utils/excelExport.ts`):**
+  - دعم قسم ملخص منسّق أسفل صف الإجمالي يفصله **صف فارغ** حتى تبقى معادلة `SUM` نظيفة، مع دمج خلايا العناوين (`<mergeCells>`) وتلوين الأرقام.
+- **واجهة التقرير الشامل (`pages/ComprehensiveReport.tsx`):**
+  - عرض جميع الأعمدة الـ 6 داخل جدول بتمرير أفقي سلس مع **تثبيت عمود اسم العميل** على الموبايل، بالإضافة لبطاقة **«ملخص حالة الصندوق وقت التقرير»** وتاريخ/وقت الإصدار بتوقيت القاهرة، وزر تحديث، وتصدير Excel كامل بالـ 6 أعمدة والملخص.
+  - سقوط آمن وواضح للبيانات المحلية إذا تعذّر الاتصال أو قبل إعادة نشر `backend/Code.gs`.
+- **الاختبارات (`tests/backend.test.mjs`):**
+  - إضافة اختبار شامل يتحقق من دقة القسط قبل الأخير للعملاء المشتركين، استبعاد `topup`، حسابات `fundSummary`، وعزل صلاحيات المحصل (`19/19` ناجحة).
+  - **ملاحظة نشر:** لتفعيل دقة القسط قبل الأخير من السيرفر، يُرجى إعادة نشر `backend/Code.gs` مرة واحدة على Apps Script.
+
+### 2027-01-01 — الفحص النهائي وتثبيت حجم الخط والتحديث التلقائي
+- **التحديثات (`hooks/useAppUpdate.ts`, `components/UpdateBanner.tsx`, `App.tsx`):**
+  - استمرار فحص التحديثات عند الفتح، وعند العودة للتطبيق (`visibilitychange` + `pageshow` + `focus`)، وعند رجوع الإنترنت (`online`)، وكل 30 دقيقة.
+  - إضافة **تحديث تلقائي آمن** عند خمول التطبيق (لا توجد عملية كتابة نشطة ولا نافذة/نموذج مفتوح ولا بيانات غير محفوظة) مع حماية ضد حلقة إعادة التحميل (`sessionStorage`).
+  - إظهار شريط يدوي (`UpdateBanner`) بزر **«حدّث الآن»** ورقم الإصدار (`v1.0.0`) كبديل احتياطي إذا فشل/تعذّر التحديث التلقائي أو كان المستخدم داخل عملية/نموذج، مع الحفاظ على جلسة الدخول والبيانات المحفوظة.
+- **زر الرجوع (`components/ActivityLog.tsx`, `pages/ReportsPage.tsx`, `pages/DeadCasesPage.tsx`, `pages/ComprehensiveReport.tsx`, `components/PWAInstallButton.tsx`):**
+  - حماية جميع الصفحات الفرعية بفحص `[role="alertdialog"]` لضمان أن `GlobalModal` يُغلق دائمًا أولاً قبل أي صفحة خلفه.
+  - ربط نافذة تعليمات تثبيت iPhone (`PWAInstallButton`) بزر الرجوع.
+- **تثبيت حجم الخط (`index.css`, `android/app/src/main/java/com/debtflow/app/MainActivity.java`):**
+  - تثبيت `html` على `font-size: 16px !important` مع `-webkit-text-size-adjust: 100% !important` و`-moz-text-size-adjust: 100% !important` و`text-size-adjust: 100% !important`.
+  - استبدال جميع وحدات `rem` لخطوط Tailwind v4 (`--text-xs` حتى `--text-4xl`) بقيم **`px` ثابتة** (تم التحقق من خلو ملف CSS المبني تمامًا من أي `font-size: ...rem`).
+  - إضافة `setTextZoom(100)` داخل `MainActivity.java` لتطبيق Android (Capacitor) لتجاهل تغيير حجم خط النظام بالكامل داخل APK.
+- **الجوال والأزرار 48px ولوحة المفاتيح (`index.html`, `components/UI.tsx`, `components/Layout.tsx`, `components/UpdateBanner.tsx`, `components/PWAInstallButton.tsx`, `pages/Login.tsx`, `pages/LeaderDashboard.tsx`, `pages/CollectorDashboard.tsx`, `pages/AllCustomers.tsx`, `pages/ComprehensiveReport.tsx`):**
+  - إضافة `interactive-widget=resizes-content` في `viewport` لتحسين استجابة الكيبورد على أندرويد.
+  - ترقية جميع أزرار الإغلاق والتبويبات والإجراءات (القائمة، النوافذ، كلمة المرور، إغلاق شريط التحديث، تصدير Excel، إعادة المحاولة، عرض كل العملاء، أزرار خيارات/حذف الكروت) إلى **`48px`** كحد أدنى.
+- **ملاحظة أداء (`dist/`):**
+  - حزمة JS الأساسية `882K` خام (`161K` مضغوطة gzip)، CSS `36K` خام (`7.5K` gzip) بدون أي مكتبة Excel ثقيلة (`utils/excelExport.ts` خالية من الاعتماديات). يمكن مستقبلاً ضغط `assets/logo.jpg` (`185K`) وأيقونات `pwa-512` لتسريع أول تحميل فقط.
+
 ### 2026-12-31 — حزمة الأمان والاستقرار والسرعة وتنظيف المشروع
 - **الواجهة (`services/apiService.ts`, `context/DataContext.tsx`, `types.ts`):**
   - تمرير `expectedTxId` تلقائيًا في طلب `undoTransaction` لمنع التراجع عن حركة أقدم عند النقر المزدوج أو التزامن من جهازين.

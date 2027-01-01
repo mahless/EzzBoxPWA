@@ -33,6 +33,7 @@ export const DeadCasesPage = ({ onBack, isOnline = true }: DeadCasesPageProps) =
   const reqIdRef = useRef<string>('');
 
   useBackButton(() => {
+    if (document.querySelector('[role="alertdialog"]')) return false;
     if (incomeModalOpen) {
       setIncomeModalOpen(false);
       return true;

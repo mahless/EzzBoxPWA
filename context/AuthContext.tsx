@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { User } from '../types';
 import { apiService, setSessionToken, setUnauthorizedHandler } from '../services/apiService';
+import { clearComprehensiveReportCache } from '../utils/comprehensiveReportCache';
 
 const USER_STORAGE_KEY = 'debtflow_user';
 const TOKEN_STORAGE_KEY = 'debtflow_token';
@@ -58,6 +59,7 @@ export const AuthProvider = ({ children }: { children?: ReactNode }) => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     // Clean up any legacy offline replay queue key if present
     localStorage.removeItem('temp_sync_action');
+    clearComprehensiveReportCache();
   }, []);
 
   useEffect(() => {

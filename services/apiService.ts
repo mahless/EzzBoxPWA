@@ -248,6 +248,10 @@ export const apiService = {
     return await callApi('getReport', { month, year, collectorId });
   },
 
+  getComprehensiveReport: async () => {
+    return await callApi('getComprehensiveReport', {}, { timeoutMs: 40000 });
+  },
+
   updateCustomerDebt: async (
     customerId: string,
     newOriginalAmount: number,

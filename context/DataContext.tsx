@@ -14,6 +14,7 @@ interface DataContextType {
   isLoading: boolean;
   isSubmitting: boolean;
   loadError: string | null;
+  dataVersion: number;
   refreshData: () => Promise<void>;
   addExpense: (amount: number, description: string, userId: string, requestId?: string) => Promise<void>;
   addCash: (amount: number, description: string, userId: string, requestId?: string) => Promise<void>;
@@ -82,6 +83,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [dataVersion, setDataVersion] = useState<number>(0);
 
   const { isAuthenticated, currentUser } = useAuth();
 
@@ -122,6 +124,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
     if (res && typeof res.version === 'number') {
       if (typeof res.prevVersion !== 'number' || res.prevVersion <= currentVersionRef.current) {
         currentVersionRef.current = res.version;
+        setDataVersion(res.version);
       }
     }
   }, []);
@@ -157,6 +160,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
         setLoadError(null);
         if (typeof res.version === 'number') {
           currentVersionRef.current = res.version;
+          setDataVersion(res.version);
         }
         return res.version || currentVersionRef.current;
       }
@@ -1055,6 +1059,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
       isLoading,
       isSubmitting,
       loadError,
+      dataVersion,
       refreshData,
       addExpense,
       addCash,
@@ -1084,6 +1089,7 @@ export const DataProvider = ({ children }: { children?: ReactNode }) => {
       isLoading,
       isSubmitting,
       loadError,
+      dataVersion,
       refreshData,
       addExpense,
       addCash,
