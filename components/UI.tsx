@@ -90,6 +90,9 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
   autoCapitalize?: string;
   autoFocus?: boolean;
   maxLength?: number;
+  min?: string | number;
+  max?: string | number;
+  step?: string | number;
   inputMode?: 'none' | 'text' | 'tel' | 'url' | 'email' | 'numeric' | 'decimal' | 'search';
 }
 
