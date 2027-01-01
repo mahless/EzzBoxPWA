@@ -1,0 +1,21 @@
+# متطلبات التنفيذ المعتمدة (REQUIREMENTS.md)
+
+> **الفرع:** `dev/pwa-audit`
+> **المرجع:** موافقة صاحب المشروع على نتائج التدقيق وخطة `PLAN.md` بتاريخ 2026-12-30.
+
+| # | البند المعتمد | وصف التنفيذ المطلوب | الملفات المتأثرة | طريقة الاختبار | الحالة |
+|---|---|---|---|---|---|
+| R1 | الأعداد الصحيحة وجبر الكسور لأعلى | منع أي كسور في كامل التطبيق: كل رقم مالي عدد صحيح وأي كسر عشري (`.01`, `.5`, `.9`…) يُرفع لعدد صحيح باستخدام `Math.ceil` مع حماية أخطاء الفاصلة العائمة (`1e-9`) | `backend/Code.gs`, `utils/moneyUtils.ts`, `context/DataContext.tsx`, الصفحات | اختبارات وحدة `node:test` (8/8 ناجحة) | منفّذ ومختبَر وحدة (بانتظار اختبار حي) |
+| R2 | النسب الافتراضية | نسب الفائدة الجاهزة `12.5%` و `25%` + حقل إدخال يدوي | `pages/LeaderDashboard.tsx`, `pages/AllCustomers.tsx`, `utils/moneyUtils.ts` | فحص الواجهة + اختبار وحدة | منفّذ |
+| R3 | صندوق حالات الوفاة | يبقى مرتبطًا بـ `CashBalance` كما يعمل حاليًا، مع إضافة فحص الرصيد في السيرفر لمنع الصرف بأكثر من المتاح | `backend/Code.gs`, `pages/DeadCasesPage.tsx` | اختبارات وحدة `node:test` | منفّذ ومختبَر وحدة |
+| R4 | صلاحيات الحذف والتراجع | المحصل يحذف العميل المسدد (`totalDebt <= 0`) المعيّن له من الأرشيف؛ كل مستخدم يتراجع عن عملياته فقط (المدير لا يتراجع عن عملية محصل) | `backend/Code.gs`, `pages/AllCustomers.tsx`, `pages/CollectorDashboard.tsx` | اختبارات RBAC `node:test` | منفّذ ومختبَر وحدة |
+| R5 | تشفير كلمات المرور | ترحيل كلمات المرور إلى Hash آمن (`SHA-256 + Salt`) مع ترقية تلقائية عند الدخول ودالة `migratePasswordsToHash()` | `backend/Code.gs` | اختبار وحدة `node:test` | منفّذ ومختبَر وحدة |
+| R6 | جلسة Token وإبطالها | إصدار توكن جلسة (12 ساعة) على السيرفر، حفظه لتجربة موبايل سلسة، التحقق منه في كل طلب، وإبطاله فورًا عند تسجيل الخروج | `backend/Code.gs`, `context/AuthContext.tsx`, `services/apiService.ts` | اختبار وحدة + اختبار حي لاحقًا | منفّذ |
+| R7 | صلاحيات Server-side كاملة | منع المحصل من تنفيذ أي عملية مدير مباشرة عبر API؛ تصفية `getData` و`getReport` و`getCustomerTransactions` حسب الدور؛ إزالة `Pass=` من السجل؛ حذف `debug_api.js` | `backend/Code.gs`, حذف `debug_api.js` | اختبارات RBAC | منفّذ |
+| R8 | Idempotency داخل القفل + منع التكرار | نقل فحص `requestId` داخل `LockService`، التحقق من المبالغ والحدود ومنع القسمة على صفر، حفظ `requestId` لكل نموذج، إزالة طابور `temp_sync_action` التلقائي | `backend/Code.gs`, `context/DataContext.tsx`, `utils/requestId.ts` | اختبارات وحدة `node:test` | منفّذ |
+| R9 | إصلاح `resetDaily` و`deleteCustomer` و`undo` | `resetDaily` يحدّث `totalDebt > 0` فقط؛ `deleteCustomer` يحمي `monthlyCollected` وسجل الحركات المالية؛ `undo` يتخطى `update_name`/`sys_error`/`delete_customer` ويمنع السالب | `backend/Code.gs` | اختبارات وحدة `node:test` | منفّذ |
+| R10 | توقيت القاهرة + توافق iOS | استبدال `GMT+2` الثابت بـ `Africa/Cairo` (مع DST) في الخلفية والواجهة | `backend/Code.gs`, `utils/dateUtils.ts` | فحص بناء واختبار | منفّذ |
+| R11 | إصلاحات P1 وتنظيف الاعتماديات | إزالة `alert()`، `try/catch` موحّد، توحيد عرض الحركات والترجمات، `AbortController` timeout، إزالة المكتبات غير المستخدمة (`jspdf`, `html2canvas`, `html-to-image`, `@capacitor/browser`) وإصلاح `npm audit` | `package.json`, `vite.config.ts`, `services/apiService.ts`, الصفحات والمكونات | `npm audit` (0 critical / 0 high) + `tsc --noEmit` + `npm run build` | منفّذ |
+| R12 | متطلبات PWA الكاملة | Manifest، أيقونات PNG/Maskable/`apple-touch-icon`، Service Worker للملفات الثابتة فقط (`NetworkOnly` للـ GAS)، شريط الاتصال وتعطيل الحفظ أوفلاين، فحص تحديثات كل 30 دقيقة وزر "حدّث الآن"، زر تثبيت Android وإرشادات iOS، History API Back Button، رقم الإصدار `1.0.0`، `vercel.json` | `vite.config.ts`, `index.html`, `public/`, `hooks/`, `components/`, `vercel.json` | فحص `manifest.webmanifest` + `sw.js` | منفّذ |
+| R13 | التصميم وتجربة الموبايل RTL | تطبيق تصميم "دفتر خزينة عصري" (`PLAN.md`)، `48px` للأزرار، `inputMode="numeric"`، Safe Areas، إصلاح لوحة المفاتيح، تفعيل التكبير، إجراءات سريعة للمدير | `index.html`, `index.css`, `components/`, `pages/` | فحص Playwright على Desktop (1440×900) وMobile (390×844) | منفّذ ومختبَر بصريًا |
+| R14 | الاختبارات المحاسبية الـ 14 والتسليم | تنفيذ الـ 14 اختبارًا حيًا على نسخة اختبار مستقلة ببيانات اصطناعية ومطابقة الأرصدة والإجماليات وإعداد `PROJECT.md` | اختبار حي خارجي + `PROJECT.md` | سجل مطابقة فعلي | بانتظار رابط نسخة الاختبار |

@@ -1,0 +1,102 @@
+# DebtFlow Project Documentation (.aboutApp)
+
+## 1. Project Overview
+**DebtFlow** is a mobile-first debt collection management system built with React and wrapped with Capacitor for Android deployment. It features role-based access (Leader vs. Collector), offline-capable UI patterns, and RTL support (Arabic).
+
+## 2. Tech Stack & Versions
+*   **Core:** React 19.x, ReactDOM 19.x
+*   **Build Tool:** Vite (ESM based)
+*   **Language:** TypeScript (Strict typing preferred)
+*   **Mobile Runtime:** Capacitor 8.x (`@capacitor/core`, `@capacitor/android`, `@capacitor/app`)
+*   **Styling:** TailwindCSS (Currently injected via CDN in `index.html` with custom configuration script).
+*   **Icons:** Lucide React (`v0.562.0`)
+*   **Fonts:** Cairo (Google Fonts)
+
+## 3. Project Architecture
+The project follows a standard React feature-based structure, flattened for simplicity given the scope.
+
+### File Structure
+*   `index.html`: Entry point. Contains Tailwind CDN, font links, and global styles (no-scrollbar, base font size).
+*   `index.tsx`: React DOM root, strict mode.
+*   `App.tsx`: Main routing logic (manual conditional rendering based on Auth/Role) and Capacitor Hardware Back Button handling.
+*   `types.ts`: Centralized TypeScript interfaces (`User`, `Customer`, `Transaction`, `SystemState`).
+*   `translations.ts`: JSON-like object for English/Arabic strings.
+*   `capacitor.config.ts`: Capacitor configuration file.
+
+### Key Directories
+*   `context/`:
+    *   `DataContext.tsx`: **The Brain.** Acts as the global state store and pseudo-backend. Handles `customers`, `transactions`, `users`, and `apiService` calls.
+    *   `AuthContext.tsx`: Handles authentication state (`currentUser`) and `localStorage` persistence.
+    *   `LanguageContext.tsx`: Manages i18n, currently forces RTL/Arabic on mount.
+*   `components/`:
+    *   `UI.tsx`: Atomic design system (Card, Button, Input, Modal, Select, StatCard). **Strictly reusable.**
+    *   `Layout.tsx`: The app shell containing the Header, Slide-out Drawer (Navigation), and safe-area padding logic.
+    *   `ActivityLog.tsx`: A complex component shared between dashboards to view transaction history.
+*   `pages/`:
+    *   `Login.tsx`: Entry screen.
+    *   `LeaderDashboard.tsx`: Admin view (Cash balance, market debt, manage collectors, add expenses).
+    *   `CollectorDashboard.tsx`: Field view (My route, collect payment, history).
+    *   `AllCustomers.tsx`: List view with logic for "Done" status visualization.
+*   `services/`:
+    *   `apiService.ts`: Mock asynchronous service simulating backend delays.
+
+## 4. State Management
+The app **does not** use Redux or Zustand. It relies entirely on **React Context API**:
+1.  **Data Persistence:** Currently in-memory (reset on reload) except for hardcoded Mocks in `apiService` and Auth user in `localStorage`.
+2.  **Flow:** Components consume data via `useData()` hook. Actions (like `collectDebt`) are dispatched from components -> Context -> `apiService`.
+
+## 5. Capacitor & Android Setup
+*   **App ID:** `com.debtflow.app`
+*   **Web Dir:** `dist` (Vite's default output).
+*   **Android Scheme:** `https`
+*   **Plugins Used:**
+    *   `@capacitor/app`: Handles the hardware back button on Android to prevent app closing inadvertently.
+    *   `Keyboard`: Configured to resize `body` and handle fullscreen mode in `capacitor.config.ts`.
+
+### Integration Logic
+The `App.tsx` contains a specific `useEffect` that listens to `CapacitorApp.addListener('backButton', ...)` to manage navigation stack behavior or exit the app.
+
+## 6. Native Permissions & Manifest
+While `AndroidManifest.xml` is not tracked in the web root, the following are implied requirements based on the code/metadata:
+*   **Internet:** Required for CDN (Tailwind/Fonts) and future API calls.
+*   **No Dangerous Permissions:** The app currently does not request Camera, Geolocation, or File System permissions explicitly in the React code.
+
+## 7. Coding Standards
+*   **Naming:** PascalCase for Components (`LeaderDashboard`), camelCase for variables/functions (`handleCollect`).
+*   **Mobile-First CSS:** All UI components use `min-h-[44px]` or larger for touch targets. Safe-area insets (`env(safe-area-inset-top)`) are handled in `Layout.tsx`.
+*   **Styling:** Utility-first (Tailwind). Avoid custom CSS files where possible; use `style` tag in `index.html` only for global resets (scrollbars).
+*   **Dates:** stored as ISO Strings, formatted using `toLocaleDateString`.
+*   **Type Safety:** `any` is strictly discouraged. All data entities must have an interface in `types.ts`.
+
+## 8. Workflow Commands
+Use these commands to develop and deploy the Android APK.
+
+### Development
+1.  **Install Deps:** `npm install`
+2.  **Run Web:** `npm run dev` (Runs Vite server)
+
+### Android Build Cycle
+**Critical:** You must rebuild the web assets before syncing with Capacitor.
+
+1.  **Build Web:**
+    ```bash
+    npm run build
+    # or
+    vite build
+    ```
+    *Creates the `dist` folder.*
+
+2.  **Sync Native:**
+    ```bash
+    npx cap sync
+    ```
+    *Copies `dist` content to `android/app/src/main/assets/public` and updates plugins.*
+
+3.  **Open Android Studio:**
+    ```bash
+    npx cap open android
+    ```
+    *From here, use "Build > Build Bundle(s) / APK(s) > Build APK".*
+
+4.  **Live Reload (Optional for Dev):**
+    Modify `capacitor.config.ts` to point `server.url` to your local IP (e.g., `http://192.168.1.5:5173`) to test on device without rebuilding, then run `npx cap copy`. **Revert this before production build.**
