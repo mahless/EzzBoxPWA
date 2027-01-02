@@ -143,13 +143,11 @@ export const DeadCasesPage = ({ onBack, isOnline = true }: DeadCasesPageProps) =
           title="المتبقي"
           value={formatMoney(systemState.deadBalance || 0)}
           type="success"
-          subtitle="رصيد صندوق حالات الوفاة"
         />
         <StatCard
           title="المنصرف"
           value={formatMoney(systemState.deadSpent || 0)}
           type="warning"
-          subtitle="إجمالي المساعدات المنصرفة"
         />
       </div>
 

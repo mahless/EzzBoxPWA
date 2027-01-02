@@ -324,13 +324,11 @@ export const CollectorDashboard = ({ isOnline = true }: CollectorDashboardProps)
                 <p className="text-2xl font-extrabold tabular-nums leading-tight">
                   {formatMoney(readyToHandover)}
                 </p>
-                <p className="text-[11px] text-blue-100/80 font-medium">محفظتك الحالية</p>
               </div>
               <StatCard
                 title={t('monthlyCollection')}
                 value={formatMoney(monthlyCollected)}
                 type="success"
-                subtitle="تحصيل الشهر الجاري"
               />
             </div>
 
@@ -364,7 +362,7 @@ export const CollectorDashboard = ({ isOnline = true }: CollectorDashboardProps)
               <div className="relative flex-1">
                 <Search className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
                 <input
-                  className="w-full min-h-[48px] py-2 pr-10 pl-4 rounded-xl bg-white border border-[#E5E9F0] text-slate-900 focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 text-sm font-medium placeholder:text-slate-400"
+                  className="w-full min-h-[48px] py-2 pr-10 pl-4 rounded-xl bg-white border border-[#1D4ED8]/45 text-slate-900 focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 text-sm font-medium placeholder:text-slate-400"
                   placeholder={t('searchCust')}
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}

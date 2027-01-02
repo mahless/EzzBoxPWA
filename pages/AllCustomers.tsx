@@ -451,7 +451,7 @@ export const AllCustomers = ({ onBack, isOnline = true }: AllCustomersProps) => 
           <div className="relative">
             <Search className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4 pointer-events-none" />
             <input
-              className="w-full min-h-[48px] py-2 pr-10 pl-4 rounded-xl bg-[#F4F6F9] border border-[#E5E9F0] text-slate-900 focus:outline-none focus:bg-white focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 text-sm font-medium placeholder:text-slate-400"
+              className="w-full min-h-[48px] py-2 pr-10 pl-4 rounded-xl bg-[#F4F6F9] border border-[#1D4ED8]/45 text-slate-900 focus:outline-none focus:bg-white focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15 text-sm font-medium placeholder:text-slate-400"
               placeholder={t('searchCust')}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}

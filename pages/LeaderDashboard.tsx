@@ -398,7 +398,7 @@ export const LeaderDashboard = ({ isOnline = true }: LeaderDashboardProps) => {
             </div>
 
             {/* Collectors Section */}
-            <section className="flex flex-col gap-3">
+            <section className="flex flex-col gap-2 -mt-2">
               <div className="flex items-center justify-between px-0.5">
                 <h3 className="font-extrabold text-slate-900 flex items-center gap-2 text-base">
                   <Users className="w-5 h-5 text-[#1D4ED8]" />
@@ -407,9 +407,11 @@ export const LeaderDashboard = ({ isOnline = true }: LeaderDashboardProps) => {
                 <button
                   type="button"
                   onClick={() => setView('all_customers')}
-                  className="min-h-[48px] inline-flex items-center px-1 text-xs font-bold text-[#1D4ED8] hover:underline cursor-pointer"
+                  className="group min-h-[40px] -my-1 inline-flex items-center shrink-0 cursor-pointer"
                 >
-                  عرض كل العملاء ({customers.length})
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-lg border border-[#1D4ED8]/45 bg-blue-50/40 group-hover:bg-blue-50 text-xs font-bold text-[#1D4ED8] leading-tight transition-colors whitespace-nowrap">
+                    عرض كل العملاء ({customers.length})
+                  </span>
                 </button>
               </div>
 
