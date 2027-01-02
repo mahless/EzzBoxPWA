@@ -36,7 +36,7 @@ export const GlobalModal = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[950] flex items-center justify-center p-5"
+      className="fixed inset-0 z-[1100] flex items-center justify-center p-5"
       role="alertdialog"
       aria-modal="true"
     >

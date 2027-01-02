@@ -3,18 +3,21 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 
 const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 const CHECK_THROTTLE_MS = 15 * 1000; // Avoid hammering SW endpoint on rapid focus switches
-const AUTO_UPDATE_DELAY_MS = 1200;
+const AUTO_UPDATE_DELAY_MS = 500; // Brief settle delay so fresh app opens update almost instantly
+const AUTO_UPDATE_IDLE_RETRY_MS = 2000; // Re-check while user is busy/in a modal so update runs as soon as idle
 const AUTO_UPDATE_FALLBACK_MS = 4500;
-const AUTO_UPDATE_GUARD_KEY = 'alsunduq_auto_update_attempted_at';
-const AUTO_UPDATE_COOLDOWN_MS = 5 * 60 * 1000; // Avoid reload loop if SW fails to activate
+const AUTO_UPDATE_GUARD_KEY = 'alsunduq_auto_update_guard';
+const AUTO_UPDATE_COOLDOWN_MS = 5 * 60 * 1000; // Avoid reload loop if the same SW fails to activate
 
-const hasActiveDialogOrInput = (): boolean => {
+/**
+ * Returns true only when the user actually has an open dialog/modal
+ * or unsaved text inside an input/textarea.
+ * Intentionally ignores empty auto-focused inputs (like the Login ID field)
+ * so app-open auto-updates are never blocked when the screen is idle.
+ */
+const hasActiveDialogOrUnsavedInput = (): boolean => {
   if (typeof document === 'undefined') return false;
   if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return true;
-  const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
-  if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT')) {
-    return true;
-  }
   const fields = document.querySelectorAll('input, textarea');
   for (let i = 0; i < fields.length; i++) {
     const el = fields[i] as HTMLInputElement | HTMLTextAreaElement;
@@ -24,21 +27,30 @@ const hasActiveDialogOrInput = (): boolean => {
   return false;
 };
 
-const canAttemptAutoUpdate = (): boolean => {
+const getWaitingScriptKey = (registration: ServiceWorkerRegistration | null): string => {
+  return registration?.waiting?.scriptURL || 'default';
+};
+
+const canAttemptAutoUpdate = (scriptKey: string): boolean => {
   try {
     const raw = sessionStorage.getItem(AUTO_UPDATE_GUARD_KEY);
     if (!raw) return true;
-    const ts = Number(raw);
-    if (!Number.isFinite(ts)) return true;
-    return Date.now() - ts > AUTO_UPDATE_COOLDOWN_MS;
+    const parsed = JSON.parse(raw) as { key?: string; ts?: number };
+    if (!parsed || typeof parsed.ts !== 'number' || !Number.isFinite(parsed.ts)) return true;
+    // Allow automatic update immediately if a newer SW script URL arrived
+    if (parsed.key && parsed.key !== scriptKey) return true;
+    return Date.now() - parsed.ts > AUTO_UPDATE_COOLDOWN_MS;
   } catch {
     return false;
   }
 };
 
-const markAutoUpdateAttempted = () => {
+const markAutoUpdateAttempted = (scriptKey: string) => {
   try {
-    sessionStorage.setItem(AUTO_UPDATE_GUARD_KEY, String(Date.now()));
+    sessionStorage.setItem(
+      AUTO_UPDATE_GUARD_KEY,
+      JSON.stringify({ key: scriptKey, ts: Date.now() })
+    );
   } catch {
     // Ignore storage restriction
   }
@@ -47,10 +59,12 @@ const markAutoUpdateAttempted = () => {
 export const useAppUpdate = (isBusy: boolean) => {
   const [dismissed, setDismissed] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [waitingIdle, setWaitingIdle] = useState(false);
   const [manualRequired, setManualRequired] = useState(false);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const lastCheckAtRef = useRef<number>(0);
   const autoAttemptedRef = useRef<boolean>(false);
+  const dismissedRef = useRef<boolean>(false);
 
   const {
     needRefresh: [needRefresh, setNeedRefresh],
@@ -111,57 +125,102 @@ export const useAppUpdate = (isBusy: boolean) => {
   useEffect(() => {
     if (!needRefresh) {
       autoAttemptedRef.current = false;
+      dismissedRef.current = false;
+      setDismissed(false);
+      setWaitingIdle(false);
       setManualRequired(false);
       setIsUpdating(false);
       return;
     }
 
-    setDismissed(false);
+    if (dismissedRef.current || autoAttemptedRef.current) return;
 
-    // Safe automatic update only when idle with no open modal/form data
-    if (isBusy || autoAttemptedRef.current) return;
-    if (!canAttemptAutoUpdate()) {
-      setManualRequired(true);
-      return;
-    }
-    if (hasActiveDialogOrInput()) {
+    const scriptKey = getWaitingScriptKey(registrationRef.current);
+    if (!canAttemptAutoUpdate(scriptKey)) {
+      setWaitingIdle(false);
       setManualRequired(true);
       return;
     }
 
+    let cancelled = false;
+    let actionTimer: ReturnType<typeof setTimeout> | null = null;
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
-    const autoTimer = setTimeout(async () => {
-      if (isBusy || hasActiveDialogOrInput()) {
-        setManualRequired(true);
+    let retryTimer: ReturnType<typeof setInterval> | null = null;
+
+    const clearTimers = () => {
+      if (actionTimer) {
+        clearTimeout(actionTimer);
+        actionTimer = null;
+      }
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (retryTimer) {
+        clearInterval(retryTimer);
+        retryTimer = null;
+      }
+    };
+
+    const runAutoUpdate = async () => {
+      if (cancelled || dismissedRef.current || autoAttemptedRef.current) return;
+      if (isBusy || hasActiveDialogOrUnsavedInput()) {
+        setWaitingIdle(true);
         return;
       }
+
+      clearTimers();
+      setWaitingIdle(false);
       autoAttemptedRef.current = true;
-      markAutoUpdateAttempted();
+      markAutoUpdateAttempted(scriptKey);
       setIsUpdating(true);
+
       try {
         await updateServiceWorker(true);
       } catch {
-        setIsUpdating(false);
-        setManualRequired(true);
+        if (!cancelled) {
+          setIsUpdating(false);
+          setManualRequired(true);
+        }
         return;
       }
-      // If automatic reload didn't complete (e.g. waiting SW stuck), expose manual button
+
+      // If automatic reload didn't complete (e.g. waiting SW stalled), expose manual button
       fallbackTimer = setTimeout(() => {
-        setIsUpdating(false);
-        setManualRequired(true);
+        if (!cancelled) {
+          setIsUpdating(false);
+          setManualRequired(true);
+        }
       }, AUTO_UPDATE_FALLBACK_MS);
+    };
+
+    // Wait briefly so fresh app opens apply automatically almost instantly,
+    // and keep retrying softly whenever the user is busy or has an open form.
+    actionTimer = setTimeout(() => {
+      if (isBusy || hasActiveDialogOrUnsavedInput()) {
+        setWaitingIdle(true);
+        retryTimer = setInterval(() => {
+          if (!isBusy && !hasActiveDialogOrUnsavedInput()) {
+            void runAutoUpdate();
+          }
+        }, AUTO_UPDATE_IDLE_RETRY_MS);
+      } else {
+        void runAutoUpdate();
+      }
     }, AUTO_UPDATE_DELAY_MS);
 
     return () => {
-      clearTimeout(autoTimer);
-      if (fallbackTimer) clearTimeout(fallbackTimer);
+      cancelled = true;
+      clearTimers();
     };
   }, [needRefresh, isBusy, updateServiceWorker]);
 
   const applyUpdate = useCallback(async () => {
     // Never interrupt an active financial mutation
     if (isBusy) return;
+    setWaitingIdle(false);
     setIsUpdating(true);
+    markAutoUpdateAttempted(getWaitingScriptKey(registrationRef.current));
     try {
       await registrationRef.current?.update().catch(() => {});
       await updateServiceWorker(true);
@@ -177,15 +236,20 @@ export const useAppUpdate = (isBusy: boolean) => {
   }, [isBusy, updateServiceWorker]);
 
   const dismissUpdate = useCallback(() => {
+    dismissedRef.current = true;
     setDismissed(true);
     setNeedRefresh(false);
+    setWaitingIdle(false);
     setManualRequired(false);
     setIsUpdating(false);
   }, [setNeedRefresh]);
 
   return {
-    showUpdateBanner: Boolean(needRefresh && !dismissed && (manualRequired || isBusy || isUpdating)),
+    showUpdateBanner: Boolean(
+      needRefresh && !dismissed && (manualRequired || isBusy || waitingIdle || isUpdating)
+    ),
     isBusy,
+    waitingIdle,
     isUpdating,
     applyUpdate,
     dismissUpdate,

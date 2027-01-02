@@ -7,6 +7,7 @@ const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '
 interface UpdateBannerProps {
   show: boolean;
   isBusy: boolean;
+  waitingIdle?: boolean;
   isUpdating?: boolean;
   onUpdate: () => void;
   onDismiss: () => void;
@@ -15,6 +16,7 @@ interface UpdateBannerProps {
 export const UpdateBanner = ({
   show,
   isBusy,
+  waitingIdle = false,
   isUpdating = false,
   onUpdate,
   onDismiss,
@@ -38,6 +40,8 @@ export const UpdateBanner = ({
               ? 'جاري التحديث التلقائي...'
               : isBusy
               ? 'تحديث جاهز — سيتم بعد انتهاء العملية'
+              : waitingIdle
+              ? 'تحديث جاهز — سيتم عند إغلاق النافذة أو مسح الإدخال'
               : t('updateAvailable')}
           </p>
           <p className="text-[11px] text-slate-400 tabular-nums" dir="ltr">

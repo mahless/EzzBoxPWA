@@ -39,8 +39,8 @@ export const GlobalModalProvider = ({ children }: { children: ReactNode }) => {
             title,
             type: 'confirm',
             onConfirm: () => {
-                onConfirm();
                 hideModal();
+                onConfirm();
             }
         });
     };
@@ -72,7 +72,7 @@ export const GlobalModalProvider = ({ children }: { children: ReactNode }) => {
         <GlobalModalContext.Provider value={{ showAlert, showConfirm, showSuccess, showError, showSuccessToast, hideModal, modalOptions, toast }}>
             {children}
             {toast && (
-                <div className="fixed inset-0 z-[700] flex items-center justify-center pointer-events-none animate-[fadeIn_0.2s_ease-out]">
+                <div className="fixed inset-0 z-[1050] flex items-center justify-center pointer-events-none animate-[fadeIn_0.2s_ease-out]">
                     <div className="bg-white/95 border-2 border-green-500 text-green-600 px-10 py-6 rounded-3xl shadow-2xl flex flex-col items-center gap-2 backdrop-blur-md transform scale-110">
                         <div className="rounded-full bg-green-100 p-3">
                             <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
